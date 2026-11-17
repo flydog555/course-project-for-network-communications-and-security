@@ -1,16 +1,9 @@
 @echo off
 setlocal enabledelayedexpansion
 
-REM 读取全局配置
-if not defined TARGET_IP (
-    if exist "%~dp0..\config.bat" call "%~dp0..\config.bat"
-)
-if not defined TARGET_IP set "TARGET_IP=127.0.0.1"
-
 echo ======================================================
 echo           模块 01：关闭指定进程 (taskkill)
 echo ======================================================
-echo 当前目标主机: %TARGET_IP%
 echo.
 
 set "TARGET_PROC="
@@ -44,16 +37,8 @@ if "!IS_NUM!"=="1" (
 echo.
 echo [*] 正在终止进程 [!TRIM_PROC!] ...
 
-REM 执行 taskkill 命令（区分本地与远程）
-if "%TARGET_IP%"=="127.0.0.1" (
-    taskkill !KILL_ARG! /f
-) else (
-    if defined ADMIN_USER (
-        taskkill /s %TARGET_IP% /u %ADMIN_USER% /p %ADMIN_PASS% !KILL_ARG% /f
-    ) else (
-        taskkill /s %TARGET_IP% !KILL_ARG% /f
-    )
-)
+REM 执行 taskkill 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+taskkill !KILL_ARG! /f
 
 set "EXIT_CODE=%errorlevel%"
 echo.
