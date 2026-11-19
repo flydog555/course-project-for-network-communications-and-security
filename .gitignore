@@ -40,3 +40,35 @@ desktop.ini
 # Logs and databases
 *.log
 *.sqlite3
+
+# Project specific
+GEMINI.md
+output/
+
+# Visual Studio & WinUI 3 (C++/WinRT)
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Build Results & Intermediate Files
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+ARM/
+ARM64/
+[Bb]in/
+[Oo]bj/
+Generated Files/
+Generated\ Files/
+
+# NuGet Packages
+packages/
+*.nupkg
+
+# Windows App SDK / MSIX Packaging
+AppPackages/
+BundleArtifacts/
+_pkg/
