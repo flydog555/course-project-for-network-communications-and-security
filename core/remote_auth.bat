@@ -71,12 +71,14 @@ if %errorlevel% neq 0 (
 REM 校验私钥参数
 set "KEY_ARG="
 if exist "%SSH_KEY_PATH%" (
-    set "KEY_ARG=-i ^"%SSH_KEY_PATH%^""
+    set "KEY_ARG=-i "%SSH_KEY_PATH%""
 )
 
 REM 使用 BatchMode=yes 静默探测，避免阻塞控制台输入密码
 ssh %KEY_ARG% -p %REMOTE_PORT% -o BatchMode=yes -o ConnectTimeout=4 -o StrictHostKeyChecking=accept-new %REMOTE_USER%@%REMOTE_HOST% "echo 1" >nul 2>&1
-if %errorlevel% equ 0 (
+set "CHK_RET=%errorlevel%"
+chcp 936 >nul 2>&1
+if !CHK_RET! equ 0 (
     endlocal
     exit /b 0
 ) else (
@@ -108,8 +110,10 @@ if exist "%SSH_KEY_PATH%" (
 )
 
 ssh %KEY_ARG% -p %REMOTE_PORT% -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new %REMOTE_USER%@%REMOTE_HOST% "echo [SSH_AUTH_SUCCESS]" >nul 2>&1
+set "TEST_RET=%errorlevel%"
+chcp 936 >nul 2>&1
 
-if %errorlevel% equ 0 (
+if !TEST_RET! equ 0 (
     echo.
     echo ==============================================================================
     echo [√ 成功] SSH 密钥对互信认证通过！已具备免密远程执行权限。
@@ -155,9 +159,12 @@ if not exist "%USERPROFILE%\.ssh" mkdir "%USERPROFILE%\.ssh"
 echo.
 echo [*] 正在生成高安全性 Ed25519 密钥对...
 ssh-keygen -t ed25519 -f "%USERPROFILE%\.ssh\id_ed25519" -N "" -C "BatchAdmin_%USERNAME%_%COMPUTERNAME%"
-if %errorlevel% neq 0 (
+set "GEN_RET=%errorlevel%"
+chcp 936 >nul 2>&1
+if !GEN_RET! neq 0 (
     echo [*] Ed25519 生成失败，降级尝试生成 RSA 4096 密钥对...
     ssh-keygen -t rsa -b 4096 -f "%USERPROFILE%\.ssh\id_rsa" -N "" -C "BatchAdmin_%USERNAME%_%COMPUTERNAME%"
+    chcp 936 >nul 2>&1
     set "SSH_KEY_PATH=%USERPROFILE%\.ssh\id_rsa"
 ) else (
     set "SSH_KEY_PATH=%USERPROFILE%\.ssh\id_ed25519"
@@ -202,20 +209,31 @@ set "CONFIRM="
 set /p "CONFIRM=确认开始部署？(Y/n): "
 if /i "%CONFIRM%"=="n" goto :MENU
 
-set /p PUB_CONTENT=<"%PUB_PATH%"
-if "!PUB_CONTENT!"=="" (
-    echo [错误] 读取公钥内容失败！
+echo [*] 正在构造安全部署指令...
+set "PS_B64="
+set "B64_TMP=%TEMP%\ssh_deploy_b64.tmp"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$pub = (([System.IO.File]::ReadAllLines($env:PUB_PATH)) | Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1); if ([string]::IsNullOrWhiteSpace($pub)) { exit 2 }; $pub = $pub.Trim().Replace([string][char]39, ([string][char]39 + [string][char]39)); $lines = @(('$pub = ' + [char]39 + $pub + [char]39), '$isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)', 'if ($isAdmin) { $p = Join-Path $env:ProgramData ''ssh\administrators_authorized_keys'' } else { $p = Join-Path $env:USERPROFILE ''.ssh\authorized_keys'' }', '$dir = Split-Path -Parent $p', 'if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }', '$enc = New-Object System.Text.UTF8Encoding($false)', '$exists = $false', 'if (Test-Path -LiteralPath $p) { foreach ($l in [System.IO.File]::ReadAllLines($p, $enc)) { if ($l.Trim() -eq $pub) { $exists = $true; break } } }', 'if (-not $exists) { if ((Test-Path -LiteralPath $p) -and ((Get-Item -LiteralPath $p).Length -gt 0)) { $raw = [System.IO.File]::ReadAllText($p, $enc); if (-not $raw.EndsWith([string][char]10)) { [System.IO.File]::AppendAllText($p, ([string][char]13 + [string][char]10), $enc) } }; [System.IO.File]::AppendAllText($p, ($pub + [string][char]13 + [string][char]10), $enc) }', 'if ($isAdmin) { $null = & icacls.exe $p /inheritance:r /grant ''*S-1-5-32-544:F'' /grant ''*S-1-5-18:F'' 2>&1 } else { $null = & icacls.exe $p /inheritance:r /grant ($env:USERNAME + '':F'') /grant ''*S-1-5-18:F'' 2>&1 }', 'if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }', 'Write-Host (''[SUCCESS] Public key installed: '' + $p)'); $script = $lines -join [char]10; [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($script))" > "%B64_TMP%"
+if %errorlevel% neq 0 (
+    if exist "%B64_TMP%" del /f /q "%B64_TMP%" >nul 2>&1
+    echo [错误] 读取或编码公钥失败，请检查公钥文件: %PUB_PATH%
+    pause
+    goto :MENU
+)
+for /f "usebackq delims=" %%B in ("%B64_TMP%") do set "PS_B64=%%B"
+if exist "%B64_TMP%" del /f /q "%B64_TMP%" >nul 2>&1
+if not defined PS_B64 (
+    echo [错误] 生成远程部署指令失败！
     pause
     goto :MENU
 )
 
 echo [*] 正在通过 SSH 会话安全注入公钥并修正 ACL 权限...
-set "REMOTE_PS=powershell -NoProfile -ExecutionPolicy Bypass -Command \"\"$pub = '!PUB_CONTENT!'; if ('%REMOTE_USER%'.ToLower() -eq 'administrator') { $p = '$env:ProgramData\ssh\administrators_authorized_keys' } else { $d = '$env:USERPROFILE\.ssh'; if (!(Test-Path $d)) { New-Item -ItemType Directory -Path $d -Force ^| Out-Null }; $p = '$d\authorized_keys' }; Add-Content -Force -Path $p -Value $pub; icacls $p /inheritance:r /grant 'Administrators:F' 'SYSTEM:F' ^>nul 2^>^&1; Write-Host '[SUCCESS] 公钥已写入并完成 ACL 加固。'\"\""
-
-ssh -p %REMOTE_PORT% -o StrictHostKeyChecking=accept-new %REMOTE_USER%@%REMOTE_HOST% %REMOTE_PS%
+ssh -p %REMOTE_PORT% -o StrictHostKeyChecking=accept-new %REMOTE_USER%@%REMOTE_HOST% "powershell -NoProfile -ExecutionPolicy Bypass -EncodedCommand !PS_B64!"
+set "DEPLOY_RET=%errorlevel%"
+chcp 936 >nul 2>&1
 
 echo.
-if %errorlevel% equ 0 (
+if !DEPLOY_RET! equ 0 (
     echo [√] 部署指令执行完成，正在复验免密握手...
     timeout /t 2 >nul
     call "%~f0" check
