@@ -78,6 +78,9 @@ ssh %SSH_OPT_KEY% -p %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST% 
 
 REM 7. 如果模块生成了 reports，自动拉取最新报表
 if not exist "%REPORT_DIR%" mkdir "%REPORT_DIR%"
+for %%R in ("%REMOTE_TEMP_DIR%") do set "REMOTE_ALT_REPORT_DIR=%%~dpRoutput\reports"
+scp %SSH_OPT_KEY% -P %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST%:"%REMOTE_ALT_REPORT_DIR%\*_Report_*.csv" "%REPORT_DIR%" >nul 2>&1
+scp %SSH_OPT_KEY% -P %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST%:"%REMOTE_ALT_REPORT_DIR%\*_Report_*.txt" "%REPORT_DIR%" >nul 2>&1
 scp %SSH_OPT_KEY% -P %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST%:"%REMOTE_TEMP_DIR%\*_Report_*.csv" "%REPORT_DIR%" >nul 2>&1
 scp %SSH_OPT_KEY% -P %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST%:"%REMOTE_TEMP_DIR%\*_Report_*.txt" "%REPORT_DIR%" >nul 2>&1
 
