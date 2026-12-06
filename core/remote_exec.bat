@@ -37,7 +37,7 @@ if not defined REMOTE_HOST (
 REM 校验密钥参数
 set "SSH_OPT_KEY="
 if exist "%SSH_KEY_PATH%" (
-    set "SSH_OPT_KEY=-i ^"%SSH_KEY_PATH%^""
+    set "SSH_OPT_KEY=-i "%SSH_KEY_PATH%""
 )
 
 REM 3. 执行前探测互信状态
