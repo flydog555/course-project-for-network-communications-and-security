@@ -86,7 +86,7 @@ if "%TRIM_IP%"=="" (
 REM 校验 IP 地址基本格式（需包含点号）
 if "!TRIM_IP:.=!"=="!TRIM_IP!" (
     echo.
-    echo [错误] IP 地址格式不合法，必须包含分段点号 (如 192.168.1.1)！
+    echo [错误] IP 地址格式不合法，必须包含分段点号 [如 192.168.1.1]！
     pause
     endlocal
     exit /b 1
@@ -118,8 +118,12 @@ set "IFACE_NAME="
 set /p "IFACE_NAME=请输入网络接口名称 (如 以太网 或 WLAN, 默认: !DEFAULT_IFACE!): "
 if not defined IFACE_NAME set "IFACE_NAME=!DEFAULT_IFACE!"
 
-set "TRIM_IFACE=%IFACE_NAME: =%"
-if "%TRIM_IFACE%"=="" set "TRIM_IFACE=!DEFAULT_IFACE!"
+set "CHECK_IFACE=!IFACE_NAME: =!"
+if "!CHECK_IFACE!"=="" (
+    set "TRIM_IFACE=!DEFAULT_IFACE!"
+) else (
+    for /f "tokens=* delims= " %%i in ("!IFACE_NAME!") do set "TRIM_IFACE=%%i"
+)
 
 echo.
 echo [*] 目标 IP 地址: [!TRIM_IP!]
@@ -131,23 +135,29 @@ echo [*] 正在执行静态 IP-MAC 绑定 ...
 REM 执行 netsh / arp 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=1"
 set "METHOD_USED="
+set "ERR_TMP=%TEMP%\arp_bind_err_%random%.tmp"
 
-netsh interface ipv4 add neighbors "!TRIM_IFACE!" "!TRIM_IP!" "!TRIM_MAC!" >nul 2>&1
+netsh interface ipv4 add neighbors "!TRIM_IFACE!" "!TRIM_IP!" "!TRIM_MAC!" >"!ERR_TMP!" 2>&1
 if !errorlevel! equ 0 (
     set "EXIT_CODE=0"
     set "METHOD_USED=netsh interface ipv4 add"
 ) else (
-    netsh interface ipv4 set neighbors "!TRIM_IFACE!" "!TRIM_IP!" "!TRIM_MAC!" >nul 2>&1
+    netsh interface ipv4 set neighbors "!TRIM_IFACE!" "!TRIM_IP!" "!TRIM_MAC!" >"!ERR_TMP!" 2>&1
     if !errorlevel! equ 0 (
         set "EXIT_CODE=0"
         set "METHOD_USED=netsh interface ipv4 set"
     ) else (
-        arp -s !TRIM_IP! !TRIM_MAC! >nul 2>&1
-        if !errorlevel! equ 0 (
-            set "EXIT_CODE=0"
-            set "METHOD_USED=arp -s"
-        ) else (
-            set "EXIT_CODE=1"
+        arp -s !TRIM_IP! !TRIM_MAC! >"!ERR_TMP!" 2>&1
+        set "ARP_HAS_ERR=0"
+        if exist "!ERR_TMP!" (
+            for %%F in ("!ERR_TMP!") do if %%~zF gtr 0 set "ARP_HAS_ERR=1"
+        )
+        if "!ARP_HAS_ERR!"=="0" (
+            arp -a !TRIM_IP! 2>nul | findstr /c:"!TRIM_IP!" >nul 2>&1
+            if !errorlevel! equ 0 (
+                set "EXIT_CODE=0"
+                set "METHOD_USED=arp -s"
+            )
         )
     )
 )
@@ -157,17 +167,25 @@ if !EXIT_CODE! equ 0 (
     echo [成功] 静态 IP-MAC 绑定已成功生效！
     echo [配置] !TRIM_IP! -^> !TRIM_MAC! [接口: !TRIM_IFACE!]
     echo [方式] !METHOD_USED!
-    echo [说明] 目标地址已固化为静态 (Static) 映射，可有效抵御局域网 ARP 欺骗与投毒。
+    echo [说明] 目标地址已固化为静态 [Static] 映射，可有效抵御局域网 ARP 欺骗与投毒。
     echo.
     echo [*] 当前绑定条目验证:
     arp -a !TRIM_IP! 2>nul
+    netsh interface ipv4 show neighbors "!TRIM_IFACE!" 2>nul | findstr /c:"!TRIM_IP!"
 ) else (
     echo [失败] 静态 IP-MAC 绑定未成功完成。
+    if exist "!ERR_TMP!" (
+        for %%F in ("!ERR_TMP!") do if %%~zF gtr 0 (
+            echo [系统返回信息]
+            type "!ERR_TMP!"
+        )
+    )
     echo [排查建议]
     echo   1. 请确认当前命令窗口是否已通过管理员身份运行；
-    echo   2. 请检查网络接口名称 [!TRIM_IFACE!] 是否存在且处于启用状态；
-    echo   3. 可运行选项 2 查看当前网络接口与 ARP 状态。
+    echo   2. 请检查网络接口名称 [!TRIM_IFACE!] 是否存在且处于连接状态 [netsh interface ipv4 show interfaces]；
+    echo   3. 请确认目标 IP [!TRIM_IP!] 与该网卡处于同一网段，否则 arp -a 不会显示跨网段条目。
 )
+if exist "!ERR_TMP!" del /f /q "!ERR_TMP!" >nul 2>&1
 goto :END_SCRIPT
 
 :OP_VIEW
@@ -219,23 +237,31 @@ set "IFACE_NAME="
 set /p "IFACE_NAME=请输入网络接口名称 (如 以太网 或 WLAN, 默认: !DEFAULT_IFACE!): "
 if not defined IFACE_NAME set "IFACE_NAME=!DEFAULT_IFACE!"
 
-set "TRIM_IFACE=%IFACE_NAME: =%"
-if "%TRIM_IFACE%"=="" set "TRIM_IFACE=!DEFAULT_IFACE!"
+set "CHECK_IFACE=!IFACE_NAME: =!"
+if "!CHECK_IFACE!"=="" (
+    set "TRIM_IFACE=!DEFAULT_IFACE!"
+) else (
+    for /f "tokens=* delims= " %%i in ("!IFACE_NAME!") do set "TRIM_IFACE=%%i"
+)
 
 echo.
 echo [*] 正在解除 IP [!TRIM_IP!] 在接口 [!TRIM_IFACE!] 上的静态绑定 ...
 
 REM 执行 netsh 与 arp 删除命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=1"
-netsh interface ipv4 delete neighbors "!TRIM_IFACE!" "!TRIM_IP!" >nul 2>&1
+set "DEL_TMP=%TEMP%\arp_del_err_%random%.tmp"
+netsh interface ipv4 delete neighbors "!TRIM_IFACE!" "!TRIM_IP!" >"!DEL_TMP!" 2>&1
 if !errorlevel! equ 0 (
     set "EXIT_CODE=0"
 ) else (
-    arp -d !TRIM_IP! >nul 2>&1
-    if !errorlevel! equ 0 (
-        set "EXIT_CODE=0"
+    arp -d !TRIM_IP! >"!DEL_TMP!" 2>&1
+    set "DEL_HAS_ERR=0"
+    if exist "!DEL_TMP!" (
+        for %%F in ("!DEL_TMP!") do if %%~zF gtr 0 set "DEL_HAS_ERR=1"
     )
+    if "!DEL_HAS_ERR!"=="0" set "EXIT_CODE=0"
 )
+if exist "!DEL_TMP!" del /f /q "!DEL_TMP!" >nul 2>&1
 
 echo.
 if !EXIT_CODE! equ 0 (
@@ -330,25 +356,35 @@ set "GW_MAC=!GW_MAC::=-!"
 
 echo [*] 成功获取到网关物理 MAC: [!GW_MAC!]
 
-set "DEFAULT_IFACE=以太网"
+set "DEFAULT_IFACE="
+for /f "usebackq tokens=*" %%i in (powershell -NoProfile -Command "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue ^| Sort-Object RouteMetric ^| Select-Object -First 1).InterfaceAlias" 2^>nul) do (
+    if not defined DEFAULT_IFACE set "DEFAULT_IFACE=%%i"
+)
+if not defined DEFAULT_IFACE set "DEFAULT_IFACE=以太网"
 echo [*] 选定网络接口: [!DEFAULT_IFACE!]
 echo.
 echo [*] 正在将默认网关 [!GW_IP!] -^> [!GW_MAC!] 执行静态绑定 ...
 
 REM 执行静态绑定操作（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "GW_BIND_OK=0"
-netsh interface ipv4 add neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >nul 2>&1
+set "GW_ERR_TMP=%TEMP%\arp_gw_err_%random%.tmp"
+netsh interface ipv4 add neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >"!GW_ERR_TMP!" 2>&1
 if !errorlevel! equ 0 (
     set "GW_BIND_OK=1"
 ) else (
-    netsh interface ipv4 set neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >nul 2>&1
+    netsh interface ipv4 set neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >"!GW_ERR_TMP!" 2>&1
     if !errorlevel! equ 0 (
         set "GW_BIND_OK=1"
     ) else (
-        arp -s !GW_IP! !GW_MAC! >nul 2>&1
-        if !errorlevel! equ 0 set "GW_BIND_OK=1"
+        arp -s !GW_IP! !GW_MAC! >"!GW_ERR_TMP!" 2>&1
+        set "GW_HAS_ERR=0"
+        if exist "!GW_ERR_TMP!" (
+            for %%F in ("!GW_ERR_TMP!") do if %%~zF gtr 0 set "GW_HAS_ERR=1"
+        )
+        if "!GW_HAS_ERR!"=="0" set "GW_BIND_OK=1"
     )
 )
+if exist "!GW_ERR_TMP!" del /f /q "!GW_ERR_TMP!" >nul 2>&1
 
 echo.
 if "!GW_BIND_OK!"=="1" (
@@ -368,5 +404,4 @@ goto :END_SCRIPT
 
 :END_SCRIPT
 pause
-endlocal
-exit /b %EXIT_CODE%
+endlocal & exit /b %EXIT_CODE%
