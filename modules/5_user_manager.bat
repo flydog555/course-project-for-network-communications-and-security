@@ -200,7 +200,7 @@ if %EXIT_CODE% equ 0 (
     
     REM 检查是否需要授予管理员权限
     if /i "!TRIM_ADMIN!"=="Y" (
-        echo [*] 正在将用户 [!TRIM_USER!] 添加至本地管理员组 (Administrators) ...
+        echo [*] 正在将用户 [!TRIM_USER!] 添加至本地管理员组 ^(Administrators^) ...
         net localgroup administrators "!TRIM_USER!" /add >nul 2>&1
         if !errorlevel! equ 0 (
             echo [成功] 用户 [!TRIM_USER!] 已成功加入 Administrators 组并获得管理员权限。
