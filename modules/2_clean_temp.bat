@@ -6,6 +6,10 @@ echo           模块 02：清理系统垃圾文件 (del/rd)
 echo ======================================================
 echo.
 
+REM 记录当前脚本自身路径与文件名，防止远程推送到 Temp 目录执行时将自身删除
+set "SELF_FILE=%~f0"
+set "SELF_NAME=%~nx0"
+
 REM 检查管理员权限（系统核心临时目录清理需管理员权限）
 net session >nul 2>&1
 if %errorlevel% neq 0 (
@@ -37,20 +41,28 @@ if /i "!TRIM_CONFIRM!"=="N" (
 echo.
 echo [*] 正在开始清理系统垃圾与临时文件 ...
 
-REM 执行清理操作（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行清理操作（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=0"
 
-REM 1. 清理当前用户临时目录
+REM 1. 清理当前用户临时目录（跳过正在运行的脚本自身）
 if defined TEMP (
     echo [*] 正在清理用户临时目录 [!TEMP!] ...
-    del /f /s /q /a "%TEMP%\*.*" >nul 2>&1
+    for /f "delims=" %%f in ('dir /b /a:-d "%TEMP%" 2^>nul') do (
+        if /i not "%%f"=="!SELF_NAME!" (
+            del /f /q /a "%TEMP%\%%f" >nul 2>&1
+        )
+    )
     for /d %%p in ("%TEMP%\*") do rd /s /q "%%p" >nul 2>&1
 )
 
-REM 2. 清理系统核心临时目录
+REM 2. 清理系统核心临时目录（跳过正在运行的脚本自身）
 if defined SystemRoot (
     echo [*] 正在清理系统核心临时目录 [!SystemRoot!\Temp] ...
-    del /f /s /q /a "%SystemRoot%\Temp\*.*" >nul 2>&1
+    for /f "delims=" %%f in ('dir /b /a:-d "%SystemRoot%\Temp" 2^>nul') do (
+        if /i not "%%f"=="!SELF_NAME!" (
+            del /f /q /a "%SystemRoot%\Temp\%%f" >nul 2>&1
+        )
+    )
     for /d %%p in ("%SystemRoot%\Temp\*") do rd /s /q "%%p" >nul 2>&1
 )
 
