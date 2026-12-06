@@ -66,10 +66,27 @@ echo.
 echo [*] 正在获取系统所有本地用户账户列表 ...
 echo ------------------------------------------------------
 
-REM 执行 net user 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user
 
 set "EXIT_CODE=%errorlevel%"
+if %EXIT_CODE% neq 0 (
+    echo.
+    echo [提示] net user 返回异常 ^(错误码: %EXIT_CODE%^)，可能是目标机未开启 Workstation/NetBIOS 服务。
+    echo [*] 正在自动回退至 PowerShell ^(Get-LocalUser^) 获取本地用户列表 ...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-LocalUser | Format-Table Name,Enabled,LastLogon -AutoSize"
+    set "EXIT_CODE=!errorlevel!"
+    if !EXIT_CODE! neq 0 (
+        echo [*] Get-LocalUser 不可用，正在尝试通过 CIM ^(Win32_UserAccount^) 查询 ...
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-CimInstance Win32_UserAccount -Filter 'LocalAccount=True' | Format-Table Name,Disabled,Status -AutoSize"
+        set "EXIT_CODE=!errorlevel!"
+        if !EXIT_CODE! neq 0 (
+            echo [*] CIM 回退失败，正在尝试通过 WMIC 查询本地用户 ...
+            wmic useraccount where "LocalAccount=True" get Name,Disabled,Status /format:table
+            set "EXIT_CODE=!errorlevel!"
+        )
+    )
+)
 echo ------------------------------------------------------
 echo.
 if %EXIT_CODE% equ 0 (
@@ -105,10 +122,21 @@ echo.
 echo [*] 正在查询用户 [!TRIM_USER!] 的详细账户安全信息 ...
 echo ------------------------------------------------------
 
-REM 执行 net user 查询命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 查询命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user "!TRIM_USER!"
 
 set "EXIT_CODE=%errorlevel%"
+if %EXIT_CODE% neq 0 (
+    echo.
+    echo [提示] net user 查询返回异常 ^(错误码: %EXIT_CODE%^)，正在尝试自动回退至 PowerShell 查询 ...
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-LocalUser -Name '!TRIM_USER!' -ErrorAction Stop | Format-List Name,Enabled,FullName,Description,PasswordRequired,LastLogon,SID"
+    set "EXIT_CODE=!errorlevel!"
+    if !EXIT_CODE! neq 0 (
+        echo [*] Get-LocalUser 查询未通过，正在尝试通过 CIM ^(Win32_UserAccount^) 查询 ...
+        powershell -NoProfile -ExecutionPolicy Bypass -Command "$u = Get-CimInstance Win32_UserAccount -Filter \"LocalAccount=True AND Name='!TRIM_USER!'\"; if (-not $u) { exit 2 }; $u | Format-List Name,Disabled,FullName,Description,PasswordRequired,SID,Status"
+        set "EXIT_CODE=!errorlevel!"
+    )
+)
 echo ------------------------------------------------------
 echo.
 if %EXIT_CODE% equ 0 (
