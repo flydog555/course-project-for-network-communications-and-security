@@ -12,6 +12,12 @@ namespace ui::core
         {
             std::wstring out = L"\"";
             out.append(s);
+            size_t trailingBackslashes = 0;
+            for (auto it = s.rbegin(); it != s.rend() && *it == L'\\'; ++it)
+            {
+                ++trailingBackslashes;
+            }
+            out.append(trailingBackslashes, L'\\');
             out.push_back(L'"');
             return out;
         }
@@ -535,6 +541,7 @@ namespace ui::core
                                 emit(L"[*] 正在同步远程生成的报表到本地 output\\reports\\ ...\r\n");
 
                                 auto extracted = ExtractReportPathsFromOutput(step2Out);
+                                size_t exactSucceeded = 0;
                                 for (auto const& rPath : extracted)
                                 {
                                     std::wstring pullExact =
@@ -542,21 +549,34 @@ namespace ui::core
                                         L"-P " + snap.remotePort +
                                         L" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new " +
                                         remoteTarget + L":" + QuoteArg(rPath) + L" " +
-                                        QuoteArg(reportsDir.wstring() + L"\\");
+                                        QuoteArg(reportsDir.wstring());
                                     std::wstring pullOut;
-                                    RunProcessSync(pullExact, rootDir.wstring(), "", emit, pullOut);
+                                    int pullCode = RunProcessSync(pullExact, rootDir.wstring(), "", emit, pullOut);
+                                    if (pullCode == 0)
+                                    {
+                                        ++exactSucceeded;
+                                        std::filesystem::path rp(rPath);
+                                        emit(L"[√] 已同步远程报表: " + rp.filename().wstring() + L"\r\n");
+                                    }
+                                    else
+                                    {
+                                        emit(L"[警告] 远程报表同步失败 (退出码 " + std::to_wstring(pullCode) + L"): " + rPath + L"\r\n");
+                                    }
                                 }
 
-                                for (wchar_t const* pattern : { L"*_Report_*.csv", L"*_Report_*.txt" })
+                                if (extracted.empty() || exactSucceeded < extracted.size())
                                 {
-                                    std::wstring pullFallback =
-                                        L"scp " + keyOpt +
-                                        L"-P " + snap.remotePort +
-                                        L" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new " +
-                                        remoteTarget + L":" + QuoteArg(snap.remoteTempDir + L"\\" + pattern) + L" " +
-                                        QuoteArg(reportsDir.wstring() + L"\\");
-                                    std::wstring pullOut;
-                                    RunProcessSync(pullFallback, rootDir.wstring(), "", [](std::wstring const&) {}, pullOut);
+                                    for (wchar_t const* pattern : { L"*_Report_*.csv", L"*_Report_*.txt" })
+                                    {
+                                        std::wstring pullFallback =
+                                            L"scp " + keyOpt +
+                                            L"-P " + snap.remotePort +
+                                            L" -o BatchMode=yes -o ConnectTimeout=8 -o StrictHostKeyChecking=accept-new " +
+                                            remoteTarget + L":" + QuoteArg(snap.remoteTempDir + L"\\" + pattern) + L" " +
+                                            QuoteArg(reportsDir.wstring());
+                                        std::wstring pullOut;
+                                        RunProcessSync(pullFallback, rootDir.wstring(), "", [](std::wstring const&) {}, pullOut);
+                                    }
                                 }
                             }
                         }

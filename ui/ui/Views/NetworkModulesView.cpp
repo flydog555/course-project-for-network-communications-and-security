@@ -119,6 +119,106 @@ namespace ui::views
             }
             return oss.str();
         }
+
+        std::optional<core::ReportEntry> FindLatestCsvReport(
+            std::shared_ptr<AppContext> const& ctx,
+            std::wstring_view category)
+        {
+            for (auto const& r : ctx->config->ScanReports())
+            {
+                if (r.category == category && r.extension == L"CSV")
+                {
+                    return r;
+                }
+            }
+            return std::nullopt;
+        }
+
+        void PopulateCsvPreview(
+            core::ReportEntry const& entry,
+            std::wstring_view labelPrefix,
+            std::wstring_view unitLabel,
+            TextBlock const& summaryLbl,
+            TextBox const& csvPreview,
+            size_t& outTotalRows)
+        {
+            std::wstring formatted = FormatAlignedCsvPreview(entry.fullPath, 200, outTotalRows);
+            csvPreview.Text(formatted);
+            summaryLbl.Text(std::wstring(labelPrefix) + entry.filename +
+                            L"  |  " + std::wstring(unitLabel) + L"：" + std::to_wstring(outTotalRows) +
+                            L"  |  时间：" + entry.modifiedTimeStr);
+        }
+
+        void HandleReportExportFinished(
+            std::shared_ptr<AppContext> const& ctx,
+            int code,
+            std::wstring const& fullOutput,
+            std::wstring_view category,
+            std::wstring_view unitLabel,
+            std::optional<core::ReportEntry> const& prevCsv,
+            StackPanel const& feedbackHost,
+            TextBlock const& summaryLbl,
+            TextBox const& csvPreview,
+            std::wstring_view failHint)
+        {
+            if (code != 0)
+            {
+                SetNetFeedback(feedbackHost, L"导出失败 (退出码 " + std::to_wstring(code) + L")", std::wstring(failHint), InfoBarSeverity::Error);
+                return;
+            }
+
+            auto latestCsv = FindLatestCsvReport(ctx, category);
+            bool const hasNewFile = latestCsv.has_value() &&
+                (!prevCsv.has_value() ||
+                 latestCsv->filename != prevCsv->filename ||
+                 latestCsv->rawWriteTime > prevCsv->rawWriteTime);
+            bool const syncWarned = fullOutput.find(L"[警告] 远程报表同步失败") != std::wstring::npos ||
+                                    fullOutput.find(L"scp:") != std::wstring::npos;
+
+            if (hasNewFile)
+            {
+                size_t totalRows = 0;
+                PopulateCsvPreview(*latestCsv, L"最新文件：", unitLabel, summaryLbl, csvPreview, totalRows);
+                if (syncWarned)
+                {
+                    SetNetFeedback(
+                        feedbackHost,
+                        L"已生成部分报表（同步存在告警）",
+                        L"已载入 [" + latestCsv->filename + L"]，但部分文件同步告警，请检查下方终端日志。",
+                        InfoBarSeverity::Warning);
+                }
+                else
+                {
+                    SetNetFeedback(
+                        feedbackHost,
+                        L"导出与同步成功",
+                        L"已生成并载入 [" + latestCsv->filename + L"]（共 " + std::to_wstring(totalRows) + L" 条）。",
+                        InfoBarSeverity::Success);
+                }
+            }
+            else if (syncWarned)
+            {
+                SetNetFeedback(
+                    feedbackHost,
+                    L"远程导出已完成，但报表同步失败",
+                    L"目标机已执行完成，但未能将新报表拉取到本地 output\\reports\\，请查看下方终端日志。",
+                    InfoBarSeverity::Warning);
+            }
+            else if (latestCsv.has_value())
+            {
+                size_t totalRows = 0;
+                PopulateCsvPreview(*latestCsv, L"最新文件：", unitLabel, summaryLbl, csvPreview, totalRows);
+                SetNetFeedback(
+                    feedbackHost,
+                    L"脚本已完成",
+                    L"未检测到比之前更新的 CSV 文件，当前预览为 [" + latestCsv->filename + L"]。",
+                    InfoBarSeverity::Warning);
+            }
+            else
+            {
+                SetNetFeedback(feedbackHost, L"脚本已完成", L"未在 output\\reports\\ 检测到新 CSV 文件。", InfoBarSeverity::Warning);
+            }
+        }
     }
 
     // =========================================================================
@@ -425,6 +525,12 @@ namespace ui::views
         previewCard.Children().Append(previewBtns);
         root.Children().Append(MakeCard(previewCard));
 
+        if (auto existingCsv = FindLatestCsvReport(ctx, L"网络报表"))
+        {
+            size_t totalRows = 0;
+            PopulateCsvPreview(*existingCsv, L"最近本地文件：", L"记录数", summaryLbl, csvPreview, totalRows);
+        }
+
         exportBtn.Click([ctx, modeCombo, kwBox, feedbackHost, summaryLbl, csvPreview, exportBtn, weakRoot](IInspectable const&, RoutedEventArgs const&)
         {
             int idx = modeCombo.SelectedIndex();
@@ -442,44 +548,18 @@ namespace ui::views
             }
             inputs.push_back(L"N"); // Do not print full report to batch stdout
 
+            auto prevCsv = FindLatestCsvReport(ctx, L"网络报表");
             exportBtn.IsEnabled(false);
             SetNetFeedback(feedbackHost, L"正在导出网络报表", L"正在执行 netstat -ano 并生成 TXT/CSV 双格式报表...", InfoBarSeverity::Informational);
 
             ctx->runModule(L"7_net_status.bat", L"07 导出网络状态报表", inputs, true,
-                [ctx, weakRoot, exportBtn, feedbackHost, summaryLbl, csvPreview](int code, std::wstring const&)
+                [ctx, weakRoot, exportBtn, feedbackHost, summaryLbl, csvPreview, prevCsv](int code, std::wstring const& fullOutput)
                 {
                     if (auto alive = weakRoot.get(); !alive) return;
                     exportBtn.IsEnabled(true);
-                    if (code != 0)
-                    {
-                        SetNetFeedback(feedbackHost, L"导出未成功 (退出码 " + std::to_wstring(code) + L")", L"请检查目标机权限、网络或自定义关键字是否无匹配项。", InfoBarSeverity::Error);
-                        return;
-                    }
-
-                    auto reports = ctx->config->ScanReports();
-                    std::optional<core::ReportEntry> latestCsv;
-                    for (auto const& r : reports)
-                    {
-                        if (r.category == L"网络报表" && r.extension == L"CSV")
-                        {
-                            latestCsv = r;
-                            break;
-                        }
-                    }
-
-                    if (latestCsv.has_value())
-                    {
-                        size_t totalRows = 0;
-                        std::wstring formatted = FormatAlignedCsvPreview(latestCsv->fullPath, 200, totalRows);
-                        csvPreview.Text(formatted);
-                        summaryLbl.Text(L"最新文件：" + latestCsv->filename + L"  |  记录数：" + std::to_wstring(totalRows) +
-                                        L" 条  |  时间：" + latestCsv->modifiedTimeStr);
-                        SetNetFeedback(feedbackHost, L"导出与同步成功", L"已生成并载入 [" + latestCsv->filename + L"]（共 " + std::to_wstring(totalRows) + L" 条记录）。", InfoBarSeverity::Success);
-                    }
-                    else
-                    {
-                        SetNetFeedback(feedbackHost, L"脚本已完成", L"未在 output\\reports\\ 检测到 CSV 文件，请检查终端输出。", InfoBarSeverity::Warning);
-                    }
+                    HandleReportExportFinished(
+                        ctx, code, fullOutput, L"网络报表", L"记录数", prevCsv, feedbackHost, summaryLbl, csvPreview,
+                        L"请检查目标机权限、网络或自定义关键字是否无匹配项。");
                 });
         });
 
@@ -931,6 +1011,12 @@ namespace ui::views
         previewCard.Children().Append(previewBtns);
         root.Children().Append(MakeCard(previewCard));
 
+        if (auto existingCsv = FindLatestCsvReport(ctx, L"进程报表"))
+        {
+            size_t totalRows = 0;
+            PopulateCsvPreview(*existingCsv, L"最近本地文件：", L"进程实例数", summaryLbl, csvPreview, totalRows);
+        }
+
         exportBtn.Click([ctx, modeCombo, filterBox, feedbackHost, summaryLbl, csvPreview, exportBtn, weakRoot](IInspectable const&, RoutedEventArgs const&)
         {
             int idx = modeCombo.SelectedIndex();
@@ -948,44 +1034,18 @@ namespace ui::views
             }
             inputs.push_back(L"N");
 
+            auto prevCsv = FindLatestCsvReport(ctx, L"进程报表");
             exportBtn.IsEnabled(false);
             SetNetFeedback(feedbackHost, L"正在导出进程报表", L"正在执行 tasklist 并生成 TXT/CSV 报表...", InfoBarSeverity::Informational);
 
             ctx->runModule(L"10_export_process.bat", L"10 导出进程状态报表", inputs, true,
-                [ctx, weakRoot, exportBtn, feedbackHost, summaryLbl, csvPreview](int code, std::wstring const&)
+                [ctx, weakRoot, exportBtn, feedbackHost, summaryLbl, csvPreview, prevCsv](int code, std::wstring const& fullOutput)
                 {
                     if (auto alive = weakRoot.get(); !alive) return;
                     exportBtn.IsEnabled(true);
-                    if (code != 0)
-                    {
-                        SetNetFeedback(feedbackHost, L"导出失败 (退出码 " + std::to_wstring(code) + L")", L"请检查目标机权限或筛选条件是否匹配到进程。", InfoBarSeverity::Error);
-                        return;
-                    }
-
-                    auto reports = ctx->config->ScanReports();
-                    std::optional<core::ReportEntry> latestCsv;
-                    for (auto const& r : reports)
-                    {
-                        if (r.category == L"进程报表" && r.extension == L"CSV")
-                        {
-                            latestCsv = r;
-                            break;
-                        }
-                    }
-
-                    if (latestCsv.has_value())
-                    {
-                        size_t totalRows = 0;
-                        std::wstring formatted = FormatAlignedCsvPreview(latestCsv->fullPath, 200, totalRows);
-                        csvPreview.Text(formatted);
-                        summaryLbl.Text(L"最新文件：" + latestCsv->filename + L"  |  进程实例数：" + std::to_wstring(totalRows) +
-                                        L" 个  |  时间：" + latestCsv->modifiedTimeStr);
-                        SetNetFeedback(feedbackHost, L"导出与同步成功", L"已生成并载入 [" + latestCsv->filename + L"]（共 " + std::to_wstring(totalRows) + L" 个进程实例）。", InfoBarSeverity::Success);
-                    }
-                    else
-                    {
-                        SetNetFeedback(feedbackHost, L"脚本已完成", L"未在 output\\reports\\ 检测到新 CSV 文件。", InfoBarSeverity::Warning);
-                    }
+                    HandleReportExportFinished(
+                        ctx, code, fullOutput, L"进程报表", L"进程实例数", prevCsv, feedbackHost, summaryLbl, csvPreview,
+                        L"请检查目标机权限或筛选条件是否匹配到进程。");
                 });
         });
 
