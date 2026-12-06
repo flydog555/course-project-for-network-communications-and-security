@@ -3,7 +3,7 @@ setlocal enabledelayedexpansion
 
 REM ==============================================================================
 REM  core/remote_exec.bat
-REM  功能：远程执行调度器（姿势 B：Ansible Agentless 模式）
+REM  功能：远程执行调度器（Ansible Agentless 模式）
 REM  流程：
 REM    1. 检测 SSH 互信连接状态
 REM    2. 将本地指定的子模块 .bat 推送至目标机 C:\Windows\Temp\
@@ -51,7 +51,7 @@ if %errorlevel% neq 0 (
     pause
 )
 
-REM 4. 远程推送脚本（姿势 B 第一步：SCP 上传）
+REM 4. 远程推送脚本（第一步：SCP 上传）
 echo [*] 正在将模块 [%SCRIPT_NAME%] 推送至目标机临时目录...
 set "REMOTE_FILE=%REMOTE_TEMP_DIR%\%SCRIPT_NAME%"
 
@@ -65,14 +65,14 @@ if %errorlevel% neq 0 (
 echo [√] 推送成功。正在挂载伪终端启动远程执行...
 echo ------------------------------------------------------------------------------
 
-REM 5. 远程调用执行（姿势 B 第二步：ssh -t 伪终端交互执行）
+REM 5. 远程调用执行（第二步：ssh -t 伪终端交互执行）
 ssh %SSH_OPT_KEY% -p %REMOTE_PORT% -t -o StrictHostKeyChecking=accept-new %REMOTE_USER%@%REMOTE_HOST% "cmd.exe /c call %REMOTE_FILE%"
 set "REMOTE_RET=%errorlevel%"
 
 echo ------------------------------------------------------------------------------
 echo [*] 远程执行结束，退出码: %REMOTE_RET%
 
-REM 6. 无痕清理与资源回收（姿势 B 第三步：清理远程临时文件）
+REM 6. 无痕清理与资源回收（第三步：清理远程临时文件）
 echo [*] 正在无痕清理远程临时脚本...
 ssh %SSH_OPT_KEY% -p %REMOTE_PORT% -o BatchMode=yes %REMOTE_USER%@%REMOTE_HOST% "del /f /q %REMOTE_FILE% >nul 2>&1"
 

@@ -178,7 +178,7 @@ if /i "!TRIM_CONFIRM!"=="N" (
 echo.
 echo [*] 正在向系统注册定时计划任务 ...
 
-REM 执行 schtasks /create 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 schtasks /create 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 REM 使用 /f 参数覆盖同名旧任务，/rl HIGHEST 允许提权运行
 schtasks /create /tn "!TRIM_NAME!" /tr "\"!TRIM_RUN!\"" /sc !SC_TYPE! !TIME_PARAM! /rl HIGHEST /f
 
@@ -201,7 +201,7 @@ echo.
 echo [*] 正在检索计划任务状态 ...
 echo ----------------------------------------------------------------------
 
-REM 执行 schtasks /query 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 schtasks /query 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 if defined QUERY_NAME (
     set "TRIM_QNAME=%QUERY_NAME: =%"
     schtasks /query /tn "!TRIM_QNAME!" /fo TABLE /v
@@ -243,7 +243,7 @@ if "%TRIM_RNAME%"=="" (
 echo.
 echo [*] 正在立即启动任务 [!TRIM_RNAME!] ...
 
-REM 执行 schtasks /run 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 schtasks /run 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 schtasks /run /tn "!TRIM_RNAME!"
 
 set "EXIT_CODE=%errorlevel%"
@@ -293,7 +293,7 @@ if /i not "!TRIM_CONFIRM!"=="Y" (
 echo.
 echo [*] 正在删除定时任务 [!TRIM_DNAME!] ...
 
-REM 执行 schtasks /delete 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 schtasks /delete 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 schtasks /delete /tn "!TRIM_DNAME!" /f
 
 set "EXIT_CODE=%errorlevel%"

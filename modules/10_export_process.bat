@@ -121,7 +121,7 @@ echo.
 echo [*] 开始生成进程状态报表 [!MODE_DESC!] ...
 echo [*] 输出目标目录: !REPORT_DIR!
 
-REM 执行 tasklist 命令导出（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 tasklist 命令导出（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=0"
 
 REM 1. 导出易读文本表格 (TXT 格式)

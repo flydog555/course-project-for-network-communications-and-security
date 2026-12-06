@@ -33,7 +33,7 @@ echo       《通信安全课程报告》Windows 批处理远程系统与网络管理工具包
 echo ==============================================================================
 echo [连接状态] 
 if "%CURRENT_MODE%"=="1" (
-    echo   运行模式: [远程执行模式 - SSH Agentless 姿势 B]
+    echo   运行模式: [远程执行模式 - SSH Agentless]
     echo   目标主机: %REMOTE_USER%@%REMOTE_HOST%:%REMOTE_PORT%
 ) else (
     echo   运行模式: [本机直接执行模式]

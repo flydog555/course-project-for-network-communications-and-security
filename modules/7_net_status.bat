@@ -135,7 +135,7 @@ echo.
 echo [*] 开始生成网络状态报表 [!MODE_DESC!] ...
 echo [*] 输出目标目录: !REPORT_DIR!
 
-REM 执行 netstat 抓取与解析导出（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 netstat 抓取与解析导出（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=0"
 
 REM 1. 抓取原始网络连接状态 (netstat -ano)

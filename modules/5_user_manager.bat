@@ -66,7 +66,7 @@ echo.
 echo [*] 正在获取系统所有本地用户账户列表 ...
 echo ------------------------------------------------------
 
-REM 执行 net user 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user
 
 set "EXIT_CODE=%errorlevel%"
@@ -105,7 +105,7 @@ echo.
 echo [*] 正在查询用户 [!TRIM_USER!] 的详细账户安全信息 ...
 echo ------------------------------------------------------
 
-REM 执行 net user 查询命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 查询命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user "!TRIM_USER!"
 
 set "EXIT_CODE=%errorlevel%"
@@ -153,7 +153,7 @@ set "TRIM_ADMIN=%ADD_ADMIN: =%"
 echo.
 echo [*] 正在创建本地用户 [!TRIM_USER!] ...
 
-REM 执行 net user 添加命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 添加命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "TRIM_PASS=%NEW_PASS: =%"
 if defined NEW_PASS (
     if not "!TRIM_PASS!"=="" (
@@ -235,7 +235,7 @@ if /i not "!TRIM_CONFIRM!"=="Y" (
 echo.
 echo [*] 正在删除本地用户 [!TRIM_USER!] ...
 
-REM 执行 net user 删除命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 删除命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user "!TRIM_USER!" /delete
 
 set "EXIT_CODE=%errorlevel%"
@@ -276,7 +276,7 @@ set /p "NEW_PASS=请输入新密码 (留空则重置为空密码): "
 echo.
 echo [*] 正在为用户 [!TRIM_USER!] 更新密码 ...
 
-REM 执行 net user 密码修改命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 密码修改命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 if defined NEW_PASS (
     net user "!TRIM_USER!" "!NEW_PASS!"
 ) else (
@@ -340,7 +340,7 @@ if "!TRIM_ACT!"=="2" (
 echo.
 echo [*] 正在将用户 [!TRIM_USER!] 设置为[!ACT_NAME!]状态 ...
 
-REM 执行 net user 状态切换命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 net user 状态切换命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 net user "!TRIM_USER!" !ACT_FLAG!
 
 set "EXIT_CODE=%errorlevel%"

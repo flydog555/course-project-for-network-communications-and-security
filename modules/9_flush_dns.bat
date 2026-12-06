@@ -57,7 +57,7 @@ exit /b 1
 echo.
 echo [*] 正在刷新本地 DNS 解析缓存 ...
 
-REM 执行 ipconfig /flushdns 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 ipconfig /flushdns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 ipconfig /flushdns
 
 set "EXIT_CODE=%errorlevel%"
@@ -75,7 +75,7 @@ echo.
 echo [*] 正在读取当前本地 DNS 解析缓存条目 ...
 echo ------------------------------------------------------
 
-REM 执行 displaydns 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 displaydns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 ipconfig /displaydns
 set "EXIT_CODE=%errorlevel%"
 
@@ -94,7 +94,7 @@ echo.
 echo [*] 正在执行 DNS 深度重置 (刷新缓存并重新注册 DNS) ...
 echo.
 
-REM 执行 flushdns 与 registerdns 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 flushdns 与 registerdns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 echo [*] 步骤 1/2: 正在刷新本地 DNS 解析缓存 ...
 ipconfig /flushdns
 set "FLUSH_CODE=%errorlevel%"

@@ -128,7 +128,7 @@ echo [*] 目标网络接口: [!TRIM_IFACE!]
 echo.
 echo [*] 正在执行静态 IP-MAC 绑定 ...
 
-REM 执行 netsh / arp 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 netsh / arp 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=1"
 set "METHOD_USED="
 
@@ -177,7 +177,7 @@ echo.
 echo [*] 正在查询系统当前 ARP 缓存表 (arp -a) ...
 echo ------------------------------------------------------
 
-REM 执行 arp -a 命令读取当前 ARP 映射表（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 arp -a 命令读取当前 ARP 映射表（由调度器推送至目标机，脚本内仅执行本地逻辑）
 arp -a
 set "EXIT_CODE=!errorlevel!"
 
@@ -225,7 +225,7 @@ if "%TRIM_IFACE%"=="" set "TRIM_IFACE=!DEFAULT_IFACE!"
 echo.
 echo [*] 正在解除 IP [!TRIM_IP!] 在接口 [!TRIM_IFACE!] 上的静态绑定 ...
 
-REM 执行 netsh 与 arp 删除命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 netsh 与 arp 删除命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=1"
 netsh interface ipv4 delete neighbors "!TRIM_IFACE!" "!TRIM_IP!" >nul 2>&1
 if !errorlevel! equ 0 (
@@ -335,7 +335,7 @@ echo [*] 选定网络接口: [!DEFAULT_IFACE!]
 echo.
 echo [*] 正在将默认网关 [!GW_IP!] -^> [!GW_MAC!] 执行静态绑定 ...
 
-REM 执行静态绑定操作（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行静态绑定操作（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "GW_BIND_OK=0"
 netsh interface ipv4 add neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >nul 2>&1
 if !errorlevel! equ 0 (

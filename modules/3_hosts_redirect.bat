@@ -104,7 +104,7 @@ if not exist "!BAK_FILE!" (
 
 echo [*] 正在更新 hosts 文件规则 ...
 
-REM 执行 hosts 修改操作（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 hosts 修改操作（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "TEMP_HOSTS=%TEMP%\hosts_temp_%random%.txt"
 
 REM 过滤掉该域名已存在的历史旧规则，防止产生重复记录

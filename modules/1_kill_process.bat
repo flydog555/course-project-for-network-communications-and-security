@@ -37,7 +37,7 @@ if "!IS_NUM!"=="1" (
 echo.
 echo [*] 正在终止进程 [!TRIM_PROC!] ...
 
-REM 执行 taskkill 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 taskkill 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 taskkill !KILL_ARG! /f
 
 set "EXIT_CODE=%errorlevel%"

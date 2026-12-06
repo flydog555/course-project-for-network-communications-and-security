@@ -108,7 +108,7 @@ if /i not "!TRIM_CONFIRM!"=="Y" (
 echo.
 echo [*] 正在向系统发送!ACTION_NAME!指令 ...
 
-REM 执行 shutdown 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 shutdown 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 shutdown !ACTION_FLAG! /t !TRIM_TIMEOUT! /c "!COMMENT_MSG!"
 
 set "EXIT_CODE=%errorlevel%"
@@ -126,7 +126,7 @@ goto :END_SCRIPT
 echo.
 echo [*] 正在尝试取消系统中已挂起的关机或重启计划 ...
 
-REM 执行 shutdown /a 取消命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 执行 shutdown /a 取消命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 shutdown /a
 
 set "EXIT_CODE=%errorlevel%"
