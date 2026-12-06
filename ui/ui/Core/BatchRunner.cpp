@@ -434,7 +434,7 @@ namespace ui::core
                 std::wstring const remoteFile = snap.remoteTempDir + L"\\" + moduleFileName;
 
                 emit(L"==============================================================================\r\n");
-                emit(L"[远程模式 · 姿势 B] 目标: " + remoteTarget + L":" + snap.remotePort + L"\r\n");
+                emit(L"[远程模式] 目标: " + remoteTarget + L":" + snap.remotePort + L"\r\n");
                 emit(L"[步骤 1/3] 正在通过 SCP 推送模块 [" + moduleFileName + L"] 至 " + remoteFile + L" ...\r\n");
                 emit(L"==============================================================================\r\n");
 

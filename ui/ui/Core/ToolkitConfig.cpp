@@ -309,7 +309,7 @@ namespace ui::core
             << L"if not exist \"%SSH_KEY_PATH%\" (\r\n"
             << L"    set \"SSH_KEY_PATH=%USERPROFILE%\\.ssh\\id_rsa\"\r\n"
             << L")\r\n\r\n"
-            << L"REM 远程临时工作目录（姿势 B 脚本推送与执行落地路径）\r\n"
+            << L"REM 远程临时工作目录（脚本推送与执行落地路径）\r\n"
             << L"set \"REMOTE_TEMP_DIR=" << snap.remoteTempDir << L"\"\r\n\r\n"
             << L"REM 本地数据报表与日志输出目录\r\n"
             << L"set \"OUTPUT_DIR=%~dp0output\"\r\n"

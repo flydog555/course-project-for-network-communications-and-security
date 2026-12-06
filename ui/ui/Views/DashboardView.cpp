@@ -90,7 +90,7 @@ namespace ui::views
             auto s = ctx->config->Settings();
             if (s.remoteMode)
             {
-                targetDetail.Text(L"当前调度架构：SSH Agentless 姿势 B  |  目标主机：" + s.remoteUser + L"@" + s.remoteHost + L":" + s.remotePort +
+                targetDetail.Text(L"当前调度架构：SSH Agentless  |  目标主机：" + s.remoteUser + L"@" + s.remoteHost + L":" + s.remotePort +
                                   L"  |  临时落地目录：" + s.remoteTempDir);
             }
             else
@@ -105,7 +105,7 @@ namespace ui::views
 
         ToggleSwitch modeSwitch;
         modeSwitch.Header(box_value(L"执行模式切换"));
-        modeSwitch.OnContent(box_value(L"远程 SSH 模式 (姿势 B)"));
+        modeSwitch.OnContent(box_value(L"远程 SSH 模式"));
         modeSwitch.OffContent(box_value(L"本机直接模式"));
         modeSwitch.IsOn(snap.remoteMode);
         modeSwitch.VerticalAlignment(VerticalAlignment::Center);
@@ -166,7 +166,7 @@ namespace ui::views
                     {
                         probeHost.Children().Append(MakeInfoBar(
                             L"SSH 免密互信通过",
-                            L"目标主机 " + s.remoteUser + L"@" + s.remoteHost + L":" + s.remotePort + L" 握手成功，可执行姿势 B 远程运维。",
+                            L"目标主机 " + s.remoteUser + L"@" + s.remoteHost + L":" + s.remotePort + L" 握手成功，可执行远程运维。",
                             InfoBarSeverity::Success));
                     }
                     else

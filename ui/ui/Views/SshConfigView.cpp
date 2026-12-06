@@ -87,7 +87,7 @@ namespace ui::views
         ComboBox defaultModeCombo;
         defaultModeCombo.Header(box_value(L"默认执行模式 (DEFAULT_EXEC_MODE)"));
         defaultModeCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
-        defaultModeCombo.Items().Append(box_value(L"[1] 远程 SSH 推送执行模式 (Ansible Agentless 姿势 B)"));
+        defaultModeCombo.Items().Append(box_value(L"[1] 远程 SSH 推送执行模式 (Ansible Agentless)"));
         defaultModeCombo.Items().Append(box_value(L"[0] 本机直接执行模式 (Local-First)"));
         defaultModeCombo.SelectedIndex(s.remoteMode ? 0 : 1);
         cfgCard.Children().Append(defaultModeCombo);
@@ -236,7 +236,7 @@ namespace ui::views
                     if (code == 0)
                     {
                         showMsg(L"SSH 密钥互信验证通过",
-                            L"成功免密连接到 " + cur.remoteUser + L"@" + cur.remoteHost + L":" + cur.remotePort + L"，姿势 B 远程运维已就绪。",
+                            L"成功免密连接到 " + cur.remoteUser + L"@" + cur.remoteHost + L":" + cur.remotePort + L"，远程运维已就绪。",
                             InfoBarSeverity::Success);
                     }
                     else

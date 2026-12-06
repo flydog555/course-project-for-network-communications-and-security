@@ -160,7 +160,7 @@
                         FontSize="12"
                         ScrollViewer.VerticalScrollBarVisibility="Auto"
                         VerticalAlignment="Stretch"
-                        PlaceholderText="在各功能模块点击执行后，批处理脚本与 SSH 姿势 B 的实时输出日志将在此呈现..." />
+                        PlaceholderText="在各功能模块点击执行后，批处理脚本与 SSH 的实时输出日志将在此呈现..." />
                 </Grid>
             </Border>
 
