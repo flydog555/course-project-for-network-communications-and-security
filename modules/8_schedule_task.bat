@@ -186,7 +186,7 @@ set "EXIT_CODE=%errorlevel%"
 echo.
 if %EXIT_CODE% equ 0 (
     echo [成功] 定时任务 [!TRIM_NAME!] 已成功创建并生效。
-    echo [说明] 任务将按照设定的策略 (!SC_TYPE!) 在后台自动调度执行。
+    echo [说明] 任务将按照设定的策略 [!SC_TYPE!] 在后台自动调度执行。
 ) else (
     echo [失败] 定时任务创建失败，错误码: %EXIT_CODE%
 )
