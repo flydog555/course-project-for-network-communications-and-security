@@ -32,7 +32,9 @@ namespace ui::views
             { L"mod07", L"07", L"\uE9D2", L"网络连接审计", L"netstat -ano 监听/外联筛选导出 TXT/CSV" },
             { L"mod08", L"08", L"\uE823", L"定时计划任务", L"schtasks 自动化巡检与定时任务调度" },
             { L"mod09", L"09", L"\uE72C", L"DNS 缓存管理", L"flushdns / displaydns / registerdns" },
-            { L"mod10", L"10", L"\uE8FD", L"进程状态报表", L"tasklist /fo table & csv 结构化快照导出" }
+            { L"mod10", L"10", L"\uE8FD", L"进程状态报表", L"tasklist /fo table & csv 结构化快照导出" },
+            { L"mod11", L"11", L"\uEA18", L"防火墙动态封禁", L"netsh advfirewall 封禁可疑 IP 与高危端口" },
+            { L"mod12", L"12", L"\uE9F9", L"进程网络关联审计", L"PID 联立 netstat 与 tasklist 定位外联进程" }
         };
     }
 
@@ -200,7 +202,7 @@ namespace ui::views
 
         root.Children().Append(MakeCard(bannerBody));
 
-        // 2. 10 Module Launch Grid (5x2 Unified, Uncategorized) + Reports Hub Button
+        // 2. 12 Module Launch Grid (4x3 Unified, Uncategorized) + Reports Hub Button
         StackPanel modSection;
         modSection.Spacing(14);
 
@@ -228,20 +230,20 @@ namespace ui::views
         Grid modGrid;
         modGrid.ColumnSpacing(10);
         modGrid.RowSpacing(10);
-        for (int c = 0; c < 5; ++c)
+        for (int c = 0; c < 4; ++c)
         {
             ColumnDefinition col;
             col.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
             modGrid.ColumnDefinitions().Append(col);
         }
-        for (int r = 0; r < 2; ++r)
+        for (int r = 0; r < 3; ++r)
         {
             RowDefinition row;
             row.Height(GridLengthHelper::Auto());
             modGrid.RowDefinitions().Append(row);
         }
 
-        for (int idx = 0; idx < 10; ++idx)
+        for (int idx = 0; idx < 12; ++idx)
         {
             auto const& m = kQuickModules[idx];
             Button tile;
@@ -283,8 +285,8 @@ namespace ui::views
                 ctx->navigateTo(targetTag);
             });
 
-            Grid::SetRow(tile, idx / 5);
-            Grid::SetColumn(tile, idx % 5);
+            Grid::SetRow(tile, idx / 4);
+            Grid::SetColumn(tile, idx % 4);
             modGrid.Children().Append(tile);
         }
         modSection.Children().Append(modGrid);

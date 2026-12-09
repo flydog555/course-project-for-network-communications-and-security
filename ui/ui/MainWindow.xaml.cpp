@@ -58,6 +58,8 @@ namespace winrt::ui::implementation
             if (tag == L"mod08")       return L"08 · 定时计划任务调度";
             if (tag == L"mod09")       return L"09 · DNS 缓存管理";
             if (tag == L"mod10")       return L"10 · 进程状态报表";
+            if (tag == L"mod11")       return L"11 · 防火墙动态封禁与端口管控";
+            if (tag == L"mod12")       return L"12 · 进程-网络连接关联审计";
             if (tag == L"reports")     return L"审计报表浏览器";
             if (tag == L"ssh_config")  return L"设置 · SSH 互信与全局连接配置";
             return L"功能视图";
@@ -364,6 +366,8 @@ namespace winrt::ui::implementation
         else if (tag == L"mod08")       view = app_views::BuildModule08View(m_ctx);
         else if (tag == L"mod09")       view = app_views::BuildModule09View(m_ctx);
         else if (tag == L"mod10")       view = app_views::BuildModule10View(m_ctx);
+        else if (tag == L"mod11")       view = app_views::BuildModule11View(m_ctx);
+        else if (tag == L"mod12")       view = app_views::BuildModule12View(m_ctx);
         else if (tag == L"reports")     view = app_views::BuildReportsView(m_ctx);
         else if (tag == L"ssh_config")  view = app_views::BuildSshConfigView(m_ctx);
         else                            view = app_views::BuildDashboardView(m_ctx);

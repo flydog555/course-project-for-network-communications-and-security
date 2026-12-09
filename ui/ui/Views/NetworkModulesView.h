@@ -11,4 +11,6 @@ namespace ui::views
     winrt::Microsoft::UI::Xaml::UIElement BuildModule08View(std::shared_ptr<AppContext> const& ctx);
     winrt::Microsoft::UI::Xaml::UIElement BuildModule09View(std::shared_ptr<AppContext> const& ctx);
     winrt::Microsoft::UI::Xaml::UIElement BuildModule10View(std::shared_ptr<AppContext> const& ctx);
+    winrt::Microsoft::UI::Xaml::UIElement BuildModule11View(std::shared_ptr<AppContext> const& ctx);
+    winrt::Microsoft::UI::Xaml::UIElement BuildModule12View(std::shared_ptr<AppContext> const& ctx);
 }

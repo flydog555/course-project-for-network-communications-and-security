@@ -130,7 +130,7 @@ namespace ui::views
         root.Children().Append(MakePageHeader(
             L"\uE8A5",
             L"审计报表浏览器",
-            L"自动扫描 output\\reports\\ 中的 TXT 与 CSV 网络/进程审计报表（支持 GBK 与 UTF-8 自动解码）",
+            L"自动扫描 output\\reports\\ 中的 TXT 与 CSV 网络/进程/关联审计报表（支持 GBK 与 UTF-8 自动解码）",
             ctx->config->ReportsDir().filename().wstring()));
 
         StackPanel feedbackHost;
@@ -157,6 +157,7 @@ namespace ui::views
         catCombo.Items().Append(box_value(L"全部分类"));
         catCombo.Items().Append(box_value(L"网络报表"));
         catCombo.Items().Append(box_value(L"进程报表"));
+        catCombo.Items().Append(box_value(L"关联审计"));
         catCombo.SelectedIndex(0);
         Grid::SetColumn(catCombo, 0);
         toolbar.Children().Append(catCombo);
@@ -302,6 +303,7 @@ namespace ui::views
             {
                 if (catIdx == 1 && r.category != L"网络报表") continue;
                 if (catIdx == 2 && r.category != L"进程报表") continue;
+                if (catIdx == 3 && r.category != L"关联审计") continue;
                 if (extIdx == 1 && r.extension != L"CSV") continue;
                 if (extIdx == 2 && r.extension != L"TXT") continue;
 

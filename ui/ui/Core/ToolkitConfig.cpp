@@ -16,7 +16,9 @@ namespace ui::core
             L"7_net_status.bat",
             L"8_schedule_task.bat",
             L"9_flush_dns.bat",
-            L"10_export_process.bat"
+            L"10_export_process.bat",
+            L"11_firewall_guard.bat",
+            L"12_proc_net_audit.bat"
         };
     }
 
@@ -511,7 +513,11 @@ namespace ui::core
             item.extension = (ext == L".csv") ? L"CSV" : L"TXT";
 
             std::wstring lowerName = ToLower(item.filename);
-            if (lowerName.find(L"netstatus") != std::wstring::npos)
+            if (lowerName.find(L"procnetaudit") != std::wstring::npos)
+            {
+                item.category = L"关联审计";
+            }
+            else if (lowerName.find(L"netstatus") != std::wstring::npos)
             {
                 item.category = L"网络报表";
             }

@@ -53,6 +53,8 @@ echo   [07] 导出当前网络连接状态 (TXT/CSV)   (netstat 提取解析)
 echo   [08] 远程/本地 指定时间计划任务       (schtasks 调度)
 echo   [09] 刷新 DNS 解析缓存                (ipconfig /flushdns)
 echo   [10] 导出当前运行进程报表 (TXT/CSV)   (tasklist 结构化导出)
+echo   [11] 防火墙动态封禁与高危端口管控     (netsh advfirewall)
+echo   [12] 进程-网络连接 PID 关联审计       (netstat + tasklist)
 echo.
 echo  ---【核心认证与配置】---
 echo   [A]  SSH 密钥对互信认证中心 (非对称加密 / 探测 / 部署)
@@ -86,6 +88,8 @@ if /i "%CHOICE%"=="8"  set "MOD_FILE=%~dp0modules\8_schedule_task.bat" & goto :E
 if /i "%CHOICE%"=="09" set "MOD_FILE=%~dp0modules\9_flush_dns.bat" & goto :EXEC_MOD
 if /i "%CHOICE%"=="9"  set "MOD_FILE=%~dp0modules\9_flush_dns.bat" & goto :EXEC_MOD
 if /i "%CHOICE%"=="10" set "MOD_FILE=%~dp0modules\10_export_process.bat" & goto :EXEC_MOD
+if /i "%CHOICE%"=="11" set "MOD_FILE=%~dp0modules\11_firewall_guard.bat" & goto :EXEC_MOD
+if /i "%CHOICE%"=="12" set "MOD_FILE=%~dp0modules\12_proc_net_audit.bat" & goto :EXEC_MOD
 
 REM 处理管理命令
 if /i "%CHOICE%"=="A" (

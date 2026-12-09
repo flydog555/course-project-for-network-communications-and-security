@@ -85,7 +85,7 @@ namespace ui::core
             std::vector<std::wstring> found;
             for (auto const& rawLine : SplitLines(text))
             {
-                for (wchar_t const* marker : { L"文本报表文件:", L"数据报表文件:" })
+                for (wchar_t const* marker : { L"文本报表文件:", L"文本台账文件:", L"数据报表文件:" })
                 {
                     size_t pos = rawLine.find(marker);
                     if (pos != std::wstring::npos)

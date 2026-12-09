@@ -1051,4 +1051,644 @@ namespace ui::views
 
         return root;
     }
+
+    // =========================================================================
+    // Module 11: 11_firewall_guard.bat
+    // =========================================================================
+    UIElement BuildModule11View(std::shared_ptr<AppContext> const& ctx)
+    {
+        StackPanel root;
+        root.Spacing(16);
+
+        auto s = ctx->config->Settings();
+        root.Children().Append(MakePageHeader(
+            L"\uEA18",
+            L"模块 11 · 防火墙动态封禁与高危端口管控",
+            L"对应脚本：modules\\11_firewall_guard.bat (netsh advfirewall firewall)",
+            ModeBadgeNet(ctx)));
+
+        if (!s.remoteMode && !ctx->config->IsProcessElevated())
+        {
+            root.Children().Append(BuildNetNonAdminBanner(ctx, L"11_firewall_guard.bat"));
+        }
+
+        StackPanel feedbackHost;
+        feedbackHost.Visibility(Visibility::Collapsed);
+        root.Children().Append(feedbackHost);
+
+        winrt::weak_ref<StackPanel> weakRoot(root);
+
+        // Row 1: 2-Column Split (Block IP | Block Port)
+        Grid twoCol1;
+        twoCol1.ColumnSpacing(14);
+        ColumnDefinition c0, c1;
+        c0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        c1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        twoCol1.ColumnDefinitions().Append(c0);
+        twoCol1.ColumnDefinitions().Append(c1);
+
+        // Left: Block Suspicious IP (OP 1)
+        StackPanel ipCard;
+        ipCard.Spacing(10);
+        ipCard.Children().Append(MakeSectionTitle(L"封禁指定可疑 IP 地址"));
+        ipCard.Children().Append(MakeCaption(L"写入 SecGuard_BlockIP_* 阻断规则，立即拦截恶意扫描或异常外联通信。"));
+
+        TextBox ipBox{ nullptr };
+        ipCard.Children().Append(MakeLabeledInput(L"目标 IP 地址或 CIDR 网段", L"例如 192.168.1.100 或 10.0.0.5/24", L"", ipBox));
+
+        ComboBox ipDirCombo;
+        ipDirCombo.Header(box_value(L"封禁策略方向"));
+        ipDirCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        ipDirCombo.Items().Append(box_value(L"[1] 双向封禁 (入站 + 出站)"));
+        ipDirCombo.Items().Append(box_value(L"[2] 仅封禁入站 (IN)"));
+        ipDirCombo.Items().Append(box_value(L"[3] 仅封禁出站 (OUT)"));
+        ipDirCombo.SelectedIndex(0);
+        ipCard.Children().Append(ipDirCombo);
+
+        StackPanel ipBtnRow;
+        ipBtnRow.Orientation(Orientation::Horizontal);
+        ipBtnRow.Spacing(8);
+        Button blockIpBtn = MakeDangerButton(L"\uE72E", L"立即封禁 IP");
+        Button extBtn = MakeExtBtnNet(ctx, L"11_firewall_guard.bat", true);
+        ipBtnRow.Children().Append(blockIpBtn);
+        ipBtnRow.Children().Append(extBtn);
+        ipCard.Children().Append(ipBtnRow);
+
+        blockIpBtn.Click([ctx, ipBox, ipDirCombo, feedbackHost, blockIpBtn, weakRoot](IInspectable const&, RoutedEventArgs const&) -> winrt::fire_and_forget
+        {
+            std::wstring ip = core::Trim(ipBox.Text().c_str());
+            if (ip.empty())
+            {
+                SetNetFeedback(feedbackHost, L"IP 地址不能为空", L"请输入要封禁的可疑 IP 地址或 CIDR 网段。", InfoBarSeverity::Error);
+                co_return;
+            }
+            if (ip == L"0.0.0.0")
+            {
+                SetNetFeedback(feedbackHost, L"非法封禁目标", L"不允许封禁通配地址 0.0.0.0。", InfoBarSeverity::Error);
+                co_return;
+            }
+
+            std::vector<std::wstring> inputs{ L"1", ip };
+            if (ip == L"127.0.0.1" || ip == L"::1")
+            {
+                bool ok = co_await ctx->showConfirmDialog(
+                    L"确认封禁本地回环地址",
+                    L"目标 IP [" + ip + L"] 为本地回环地址，封禁后可能导致本地服务通信异常，是否确认继续？",
+                    L"确认封禁",
+                    true);
+                if (!ok) co_return;
+                if (auto alive = weakRoot.get(); !alive) co_return;
+                inputs.push_back(L"Y");
+            }
+            inputs.push_back(std::to_wstring(ipDirCombo.SelectedIndex() + 1));
+
+            blockIpBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在写入防火墙规则", L"正在封禁可疑 IP [" + ip + L"] ...", InfoBarSeverity::Informational);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 防火墙封禁 IP: " + ip, inputs, false,
+                [weakRoot, blockIpBtn, feedbackHost, ip](int code, std::wstring const&)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    blockIpBtn.IsEnabled(true);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"IP 封禁已生效", L"已添加针对 [" + ip + L"] 的 SecGuard_BlockIP 防火墙规则。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"封禁失败 (退出码 " + std::to_wstring(code) + L")", L"请检查 IP 格式、管理员权限及 Windows Firewall 服务状态。", InfoBarSeverity::Error);
+                    }
+                });
+        });
+
+        Border ipBorder = MakeCard(ipCard);
+        Grid::SetColumn(ipBorder, 0);
+        twoCol1.Children().Append(ipBorder);
+
+        // Right: Block High-Risk / Custom Ports (OP 2)
+        StackPanel portCard;
+        portCard.Spacing(10);
+        portCard.Children().Append(MakeSectionTitle(L"高危端口与自定义端口管控"));
+        portCard.Children().Append(MakeCaption(L"一键封禁 445/135-139/3389 等勒索与远程高危端口，或自定义端口与协议。"));
+
+        ComboBox portModeCombo;
+        portModeCombo.Header(box_value(L"端口封禁方案"));
+        portModeCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        portModeCombo.Items().Append(box_value(L"[1] 一键封禁勒索与 SMB 高危端口组 (135,137,138,139,445 入站)"));
+        portModeCombo.Items().Append(box_value(L"[2] 一键封禁远程桌面高危端口 (3389 TCP+UDP 入站)"));
+        portModeCombo.Items().Append(box_value(L"[3] 自定义端口 / 端口范围 (如 445 或 135,139,445)"));
+        portModeCombo.SelectedIndex(0);
+        portCard.Children().Append(portModeCombo);
+
+        StackPanel customPortWrap;
+        customPortWrap.Spacing(8);
+        customPortWrap.Visibility(Visibility::Collapsed);
+
+        TextBox customPortBox{ nullptr };
+        customPortWrap.Children().Append(MakeLabeledInput(L"自定义端口号或列表", L"例如 445 或 135,139,445 或 8000-8010", L"", customPortBox));
+
+        Grid portOptRow;
+        portOptRow.ColumnSpacing(8);
+        ColumnDefinition po0, po1;
+        po0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        po1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        portOptRow.ColumnDefinitions().Append(po0);
+        portOptRow.ColumnDefinitions().Append(po1);
+
+        ComboBox protoCombo;
+        protoCombo.Header(box_value(L"传输层协议"));
+        protoCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        protoCombo.Items().Append(box_value(L"[1] TCP + UDP"));
+        protoCombo.Items().Append(box_value(L"[2] 仅 TCP"));
+        protoCombo.Items().Append(box_value(L"[3] 仅 UDP"));
+        protoCombo.SelectedIndex(0);
+        Grid::SetColumn(protoCombo, 0);
+        portOptRow.Children().Append(protoCombo);
+
+        ComboBox pdirCombo;
+        pdirCombo.Header(box_value(L"端口方向"));
+        pdirCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        pdirCombo.Items().Append(box_value(L"[1] 仅封禁入站 (IN)"));
+        pdirCombo.Items().Append(box_value(L"[2] 仅封禁出站 (OUT)"));
+        pdirCombo.Items().Append(box_value(L"[3] 双向封禁"));
+        pdirCombo.SelectedIndex(0);
+        Grid::SetColumn(pdirCombo, 1);
+        portOptRow.Children().Append(pdirCombo);
+
+        customPortWrap.Children().Append(portOptRow);
+        portCard.Children().Append(customPortWrap);
+
+        portModeCombo.SelectionChanged([portModeCombo, customPortWrap](IInspectable const&, SelectionChangedEventArgs const&)
+        {
+            customPortWrap.Visibility(portModeCombo.SelectedIndex() == 2 ? Visibility::Visible : Visibility::Collapsed);
+        });
+
+        Button blockPortBtn = MakeDangerButton(L"\uEA18", L"执行端口封禁");
+        portCard.Children().Append(blockPortBtn);
+
+        blockPortBtn.Click([ctx, portModeCombo, customPortBox, protoCombo, pdirCombo, feedbackHost, blockPortBtn, weakRoot](IInspectable const&, RoutedEventArgs const&) -> winrt::fire_and_forget
+        {
+            int pmode = portModeCombo.SelectedIndex() + 1;
+            std::vector<std::wstring> inputs{ L"2", std::to_wstring(pmode) };
+            std::wstring desc;
+
+            if (pmode == 1)
+            {
+                desc = L"SMB/RPC 高危端口组 (135,137,138,139,445)";
+            }
+            else if (pmode == 2)
+            {
+                desc = L"RDP 端口 (3389)";
+            }
+            else
+            {
+                std::wstring rawPort = core::Trim(customPortBox.Text().c_str());
+                std::wstring compactPort;
+                compactPort.reserve(rawPort.size());
+                for (wchar_t ch : rawPort)
+                {
+                    if (ch != L' ') compactPort.push_back(ch);
+                }
+                if (compactPort.empty())
+                {
+                    SetNetFeedback(feedbackHost, L"端口号不能为空", L"请输入要封禁的端口号或端口列表。", InfoBarSeverity::Error);
+                    co_return;
+                }
+                int protoMode = protoCombo.SelectedIndex() + 1;
+                int pdirMode = pdirCombo.SelectedIndex() + 1;
+                inputs.push_back(compactPort);
+                inputs.push_back(std::to_wstring(protoMode));
+                inputs.push_back(std::to_wstring(pdirMode));
+                desc = L"自定义端口 (" + compactPort + L")";
+
+                if (pdirMode == 1 || pdirMode == 3)
+                {
+                    std::wstring padded = L"," + compactPort + L",";
+                    auto curSnap = ctx->config->Settings();
+                    bool touchesSsh =
+                        padded.find(L",22,") != std::wstring::npos ||
+                        padded.find(L",2322,") != std::wstring::npos ||
+                        (!curSnap.remotePort.empty() && padded.find(L"," + curSnap.remotePort + L",") != std::wstring::npos);
+                    if (touchesSsh)
+                    {
+                        bool ok = co_await ctx->showConfirmDialog(
+                            L"高风险 SSH 端口封禁确认",
+                            L"检测到待封禁入站端口包含 SSH 管理端口（22 / 2322 / 当前配置端口），继续执行可能导致远程运维连接立即中断！是否确认？",
+                            L"确认封禁",
+                            true);
+                        if (!ok) co_return;
+                        if (auto alive = weakRoot.get(); !alive) co_return;
+                        inputs.push_back(L"Y");
+                    }
+                }
+            }
+
+            blockPortBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在配置端口封禁", L"正在写入 " + desc + L" 防火墙阻断规则...", InfoBarSeverity::Informational);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 防火墙封禁端口: " + desc, inputs, false,
+                [weakRoot, blockPortBtn, feedbackHost, desc](int code, std::wstring const&)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    blockPortBtn.IsEnabled(true);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"端口封禁成功", L"已生效防火墙端口阻断规则：" + desc + L"。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"端口封禁失败 (退出码 " + std::to_wstring(code) + L")", L"请检查端口格式与管理员权限。", InfoBarSeverity::Error);
+                    }
+                });
+        });
+
+        Border portBorder = MakeCard(portCard);
+        Grid::SetColumn(portBorder, 1);
+        twoCol1.Children().Append(portBorder);
+        root.Children().Append(twoCol1);
+
+        // Row 2: 2-Column Split (Delete Rules | Global Profiles)
+        Grid twoCol2;
+        twoCol2.ColumnSpacing(14);
+        ColumnDefinition d0, d1;
+        d0.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        d1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        twoCol2.ColumnDefinitions().Append(d0);
+        twoCol2.ColumnDefinitions().Append(d1);
+
+        // Left: Delete / Unblock Rules (OP 4)
+        StackPanel delCard;
+        delCard.Spacing(10);
+        delCard.Children().Append(MakeSectionTitle(L"解除封禁与清理防护规则"));
+
+        ComboBox delModeCombo;
+        delModeCombo.Header(box_value(L"删除/解除方式"));
+        delModeCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        delModeCombo.Items().Append(box_value(L"[1] 按 IP 地址解除封禁 (SecGuard_BlockIP_*)"));
+        delModeCombo.Items().Append(box_value(L"[2] 按精确规则名称删除规则"));
+        delModeCombo.Items().Append(box_value(L"[3] 一键清理全部本工具包规则 (SecGuard_*)"));
+        delModeCombo.SelectedIndex(0);
+        delCard.Children().Append(delModeCombo);
+
+        TextBox delTargetBox{ nullptr };
+        StackPanel delTargetWrap = MakeLabeledInput(L"IP 地址或精确规则名称", L"例如 192.168.1.100 或 SecGuard_BlockPort_3389_TCP_in", L"", delTargetBox);
+        delCard.Children().Append(delTargetWrap);
+
+        delModeCombo.SelectionChanged([delModeCombo, delTargetWrap](IInspectable const&, SelectionChangedEventArgs const&)
+        {
+            delTargetWrap.Visibility(delModeCombo.SelectedIndex() == 2 ? Visibility::Collapsed : Visibility::Visible);
+        });
+
+        Button delRuleBtn = MakeStandardButton(L"\uE74D", L"执行解除 / 清理");
+        delCard.Children().Append(delRuleBtn);
+
+        delRuleBtn.Click([ctx, delModeCombo, delTargetBox, feedbackHost, delRuleBtn, weakRoot](IInspectable const&, RoutedEventArgs const&) -> winrt::fire_and_forget
+        {
+            int idx = delModeCombo.SelectedIndex();
+            std::vector<std::wstring> inputs{ L"4", std::to_wstring(idx + 1) };
+            std::wstring label;
+
+            if (idx == 2)
+            {
+                bool ok = co_await ctx->showConfirmDialog(
+                    L"确认清空全部 SecGuard_* 防护规则",
+                    L"此操作将移除当前系统中所有由本工具包创建的 SecGuard_* 防火墙拦截规则，是否继续？",
+                    L"确认清空",
+                    true);
+                if (!ok) co_return;
+                if (auto alive = weakRoot.get(); !alive) co_return;
+                inputs.push_back(L"Y");
+                label = L"清理全部 SecGuard_* 规则";
+            }
+            else
+            {
+                std::wstring val = core::Trim(delTargetBox.Text().c_str());
+                if (val.empty())
+                {
+                    SetNetFeedback(feedbackHost, L"输入不能为空", L"请输入要解除封禁的 IP 地址或精确规则名称。", InfoBarSeverity::Error);
+                    co_return;
+                }
+                inputs.push_back(val);
+                label = val;
+            }
+
+            delRuleBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在执行规则清理", L"正在处理：" + label + L" ...", InfoBarSeverity::Informational);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 解除/清理防火墙规则: " + label, inputs, false,
+                [weakRoot, delRuleBtn, feedbackHost, label](int code, std::wstring const&)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    delRuleBtn.IsEnabled(true);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"规则解除/清理完成", L"已完成操作：" + label + L"。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"操作未找到规则或失败 (退出码 " + std::to_wstring(code) + L")", L"请检查目标是否存在或查看下方终端日志。", InfoBarSeverity::Warning);
+                    }
+                });
+        });
+
+        Border delBorder = MakeCard(delCard);
+        Grid::SetColumn(delBorder, 0);
+        twoCol2.Children().Append(delBorder);
+
+        // Right: Global Firewall Profile Status & Enable (OP 5)
+        StackPanel globalCard;
+        globalCard.Spacing(10);
+        globalCard.Children().Append(MakeSectionTitle(L"Windows 防火墙全局开关管控"));
+        globalCard.Children().Append(MakeCaption(L"检测域 (Domain)、专用 (Private) 与公用 (Public) 配置文件防护状态，必要时一键全部启用。"));
+
+        StackPanel fwBtnRow;
+        fwBtnRow.Orientation(Orientation::Horizontal);
+        fwBtnRow.Spacing(8);
+        Button enableFwBtn = MakeAccentButton(L"\uE83D", L"开启全部配置文件防火墙");
+        Button checkFwBtn = MakeStandardButton(L"\uE9D2", L"仅检测状态");
+        fwBtnRow.Children().Append(enableFwBtn);
+        fwBtnRow.Children().Append(checkFwBtn);
+        globalCard.Children().Append(fwBtnRow);
+
+        Border globalBorder = MakeCard(globalCard);
+        Grid::SetColumn(globalBorder, 1);
+        twoCol2.Children().Append(globalBorder);
+        root.Children().Append(twoCol2);
+
+        // Row 3: View Firewall Status & Rules Preview Card (OP 3)
+        StackPanel viewCard;
+        viewCard.Spacing(10);
+        viewCard.Children().Append(MakeSectionTitle(L"防火墙状态与规则检索预览"));
+
+        Grid viewToolbar;
+        viewToolbar.ColumnSpacing(10);
+        ColumnDefinition v0, v1, v2;
+        v0.Width(GridLengthHelper::FromValueAndType(300, GridUnitType::Pixel));
+        v1.Width(GridLengthHelper::FromValueAndType(1, GridUnitType::Star));
+        v2.Width(GridLengthHelper::Auto());
+        viewToolbar.ColumnDefinitions().Append(v0);
+        viewToolbar.ColumnDefinitions().Append(v1);
+        viewToolbar.ColumnDefinitions().Append(v2);
+
+        ComboBox viewModeCombo;
+        viewModeCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        viewModeCombo.Items().Append(box_value(L"[1] 仅查看本工具包规则 (SecGuard_ 前缀)"));
+        viewModeCombo.Items().Append(box_value(L"[2] 按规则名称关键词筛选"));
+        viewModeCombo.SelectedIndex(0);
+        Grid::SetColumn(viewModeCombo, 0);
+        viewToolbar.Children().Append(viewModeCombo);
+
+        TextBox viewKwBox;
+        viewKwBox.PlaceholderText(L"输入规则名称关键词（如 3389、BlockIP）...");
+        viewKwBox.Visibility(Visibility::Collapsed);
+        Grid::SetColumn(viewKwBox, 1);
+        viewToolbar.Children().Append(viewKwBox);
+
+        viewModeCombo.SelectionChanged([viewModeCombo, viewKwBox](IInspectable const&, SelectionChangedEventArgs const&)
+        {
+            viewKwBox.Visibility(viewModeCombo.SelectedIndex() == 1 ? Visibility::Visible : Visibility::Collapsed);
+        });
+
+        Button queryRulesBtn = MakeAccentButton(L"\uE8A5", L"查询状态与规则");
+        Grid::SetColumn(queryRulesBtn, 2);
+        viewToolbar.Children().Append(queryRulesBtn);
+        viewCard.Children().Append(viewToolbar);
+
+        TextBox rulesPreviewBox;
+        rulesPreviewBox.IsReadOnly(true);
+        rulesPreviewBox.AcceptsReturn(true);
+        rulesPreviewBox.TextWrapping(TextWrapping::NoWrap);
+        rulesPreviewBox.FontFamily(FontFamily(L"Cascadia Mono, Consolas"));
+        rulesPreviewBox.FontSize(12);
+        rulesPreviewBox.MinHeight(160);
+        rulesPreviewBox.MaxHeight(320);
+        rulesPreviewBox.PlaceholderText(L"点击上方按钮读取当前各网络配置文件状态与匹配的防火墙封禁规则...");
+        viewCard.Children().Append(rulesPreviewBox);
+        root.Children().Append(MakeCard(viewCard));
+
+        queryRulesBtn.Click([ctx, viewModeCombo, viewKwBox, rulesPreviewBox, feedbackHost, queryRulesBtn, weakRoot](IInspectable const&, RoutedEventArgs const&)
+        {
+            int idx = viewModeCombo.SelectedIndex();
+            std::vector<std::wstring> inputs{ L"3", std::to_wstring(idx + 1) };
+            if (idx == 1)
+            {
+                std::wstring kw = core::Trim(viewKwBox.Text().c_str());
+                if (kw.empty())
+                {
+                    SetNetFeedback(feedbackHost, L"检索关键词不能为空", L"按关键词筛选时请输入规则名称片段。", InfoBarSeverity::Error);
+                    return;
+                }
+                inputs.push_back(kw);
+            }
+
+            queryRulesBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在检索防火墙规则", L"正在查询网络配置文件状态与防火墙规则...", InfoBarSeverity::Informational);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 查看防火墙状态与规则", inputs, false,
+                [weakRoot, queryRulesBtn, rulesPreviewBox, feedbackHost](int code, std::wstring const& out)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    queryRulesBtn.IsEnabled(true);
+                    rulesPreviewBox.Text(out);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"查询完成", L"防火墙状态与规则列表已更新。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"查询异常 (退出码 " + std::to_wstring(code) + L")", L"请检查管理员权限或防火墙服务状态。", InfoBarSeverity::Warning);
+                    }
+                });
+        });
+
+        checkFwBtn.Click([ctx, rulesPreviewBox, feedbackHost, checkFwBtn, weakRoot](IInspectable const&, RoutedEventArgs const&)
+        {
+            checkFwBtn.IsEnabled(false);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 检测防火墙开关状态", { L"5", L"N" }, false,
+                [weakRoot, checkFwBtn, rulesPreviewBox, feedbackHost](int code, std::wstring const& out)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    checkFwBtn.IsEnabled(true);
+                    rulesPreviewBox.Text(out);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"防火墙状态检测完成", L"已在下方预览区显示各配置文件当前开关状态。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"状态检测异常 (退出码 " + std::to_wstring(code) + L")", L"请检查 Windows Defender Firewall 服务状态。", InfoBarSeverity::Error);
+                    }
+                });
+        });
+
+        enableFwBtn.Click([ctx, rulesPreviewBox, feedbackHost, enableFwBtn, weakRoot](IInspectable const&, RoutedEventArgs const&) -> winrt::fire_and_forget
+        {
+            bool ok = co_await ctx->showConfirmDialog(
+                L"确认开启全部 Windows 防火墙",
+                L"确定要对域、专用、公用全部网络配置文件执行防火墙启用 (allprofiles state on) 吗？",
+                L"确认开启",
+                false);
+            if (!ok) co_return;
+            if (auto alive = weakRoot.get(); !alive) co_return;
+
+            enableFwBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在开启防火墙", L"正在开启全部配置文件的 Windows 防火墙...", InfoBarSeverity::Informational);
+            ctx->runModule(L"11_firewall_guard.bat", L"11 开启全部配置文件防火墙", { L"5", L"Y" }, false,
+                [weakRoot, enableFwBtn, rulesPreviewBox, feedbackHost](int code, std::wstring const& out)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    enableFwBtn.IsEnabled(true);
+                    rulesPreviewBox.Text(out);
+                    if (code == 0)
+                    {
+                        SetNetFeedback(feedbackHost, L"防火墙已全部开启", L"域、专用、公用配置文件均已处于防护状态。", InfoBarSeverity::Success);
+                    }
+                    else
+                    {
+                        SetNetFeedback(feedbackHost, L"开启防火墙失败 (退出码 " + std::to_wstring(code) + L")", L"修改全局防火墙状态需要管理员权限。", InfoBarSeverity::Error);
+                    }
+                });
+        });
+
+        return root;
+    }
+
+    // =========================================================================
+    // Module 12: 12_proc_net_audit.bat
+    // =========================================================================
+    UIElement BuildModule12View(std::shared_ptr<AppContext> const& ctx)
+    {
+        StackPanel root;
+        root.Spacing(16);
+
+        root.Children().Append(MakePageHeader(
+            L"\uE9F9",
+            L"模块 12 · 进程-网络连接 PID 关联审计",
+            L"对应脚本：modules\\12_proc_net_audit.bat (netstat -ano 联立 tasklist 按 PID 匹配)",
+            ModeBadgeNet(ctx)));
+
+        StackPanel feedbackHost;
+        feedbackHost.Visibility(Visibility::Collapsed);
+        root.Children().Append(feedbackHost);
+
+        winrt::weak_ref<StackPanel> weakRoot(root);
+
+        StackPanel cfgCard;
+        cfgCard.Spacing(12);
+        cfgCard.Children().Append(MakeSectionTitle(L"选择进程-网络连接关联审计模式"));
+        cfgCard.Children().Append(MakeCaption(L"联立网络端口连接与实时进程快照，定位外联 IP 与监听端口所属真实进程，导出 TXT 台账与 CSV 报表。"));
+
+        ComboBox modeCombo;
+        modeCombo.HorizontalAlignment(HorizontalAlignment::Stretch);
+        modeCombo.Items().Append(box_value(L"[1] 全量关联审计模式 (全部 TCP + UDP 网络连接关联进程)"));
+        modeCombo.Items().Append(box_value(L"[2] 外联活动会话审计模式 (仅审计 ESTABLISHED 外联连接)"));
+        modeCombo.Items().Append(box_value(L"[3] 监听端口进程审计模式 (仅审计 LISTENING 监听端口及所属进程)"));
+        modeCombo.Items().Append(box_value(L"[4] 自定义关键词筛选审计 (支持按进程名 / PID / IP / 端口过滤)"));
+        modeCombo.SelectedIndex(0);
+        cfgCard.Children().Append(modeCombo);
+
+        TextBox kwBox{ nullptr };
+        StackPanel kwWrap = MakeLabeledInput(L"筛选关键词 (进程名 / PID / IP / 端口)", L"例如 chrome.exe、443、192.168 或 1234", L"", kwBox);
+        kwWrap.Visibility(Visibility::Collapsed);
+        cfgCard.Children().Append(kwWrap);
+
+        modeCombo.SelectionChanged([modeCombo, kwWrap](IInspectable const&, SelectionChangedEventArgs const&)
+        {
+            kwWrap.Visibility(modeCombo.SelectedIndex() == 3 ? Visibility::Visible : Visibility::Collapsed);
+        });
+
+        StackPanel btnRow;
+        btnRow.Orientation(Orientation::Horizontal);
+        btnRow.Spacing(10);
+        Button auditBtn = MakeAccentButton(L"\uE9F9", L"执行关联审计并导出 (TXT + CSV)");
+        Button extBtn = MakeExtBtnNet(ctx, L"12_proc_net_audit.bat");
+        btnRow.Children().Append(auditBtn);
+        btnRow.Children().Append(extBtn);
+        cfgCard.Children().Append(btnRow);
+        root.Children().Append(MakeCard(cfgCard));
+
+        // Preview & Emergency Linkage Card
+        StackPanel previewCard;
+        previewCard.Spacing(10);
+        previewCard.Children().Append(MakeSectionTitle(L"最新进程-网络连接关联审计报表即时预览"));
+
+        TextBlock summaryLbl = MakeCaption(L"尚未执行关联审计，点击上方按钮抓取并自动同步最新 ProcNetAudit_Report_*.csv。");
+        TextBox csvPreview;
+        csvPreview.IsReadOnly(true);
+        csvPreview.AcceptsReturn(true);
+        csvPreview.TextWrapping(TextWrapping::NoWrap);
+        csvPreview.FontFamily(FontFamily(L"Cascadia Mono, Consolas"));
+        csvPreview.FontSize(12);
+        csvPreview.MinHeight(180);
+        csvPreview.MaxHeight(340);
+
+        StackPanel previewBtns;
+        previewBtns.Orientation(Orientation::Horizontal);
+        previewBtns.Spacing(10);
+        Button openDirBtn = MakeStandardButton(L"\uE8B7", L"打开报表目录");
+        Button goReportsBtn = MakeStandardButton(L"\uE8A5", L"前往报表浏览器");
+        Button goKillBtn = MakeStandardButton(L"\uE9D9", L"模块 01 终止进程");
+        Button goFwBtn = MakeStandardButton(L"\uEA18", L"模块 11 防火墙封禁");
+        openDirBtn.Click([ctx](IInspectable const&, RoutedEventArgs const&)
+        {
+            core::BatchRunner::OpenInExplorer(ctx->config->ReportsDir(), false);
+        });
+        goReportsBtn.Click([ctx](IInspectable const&, RoutedEventArgs const&)
+        {
+            ctx->navigateTo(L"reports");
+        });
+        goKillBtn.Click([ctx](IInspectable const&, RoutedEventArgs const&)
+        {
+            ctx->navigateTo(L"mod01");
+        });
+        goFwBtn.Click([ctx](IInspectable const&, RoutedEventArgs const&)
+        {
+            ctx->navigateTo(L"mod11");
+        });
+        previewBtns.Children().Append(openDirBtn);
+        previewBtns.Children().Append(goReportsBtn);
+        previewBtns.Children().Append(goKillBtn);
+        previewBtns.Children().Append(goFwBtn);
+
+        previewCard.Children().Append(summaryLbl);
+        previewCard.Children().Append(csvPreview);
+        previewCard.Children().Append(previewBtns);
+        root.Children().Append(MakeCard(previewCard));
+
+        if (auto existingCsv = FindLatestCsvReport(ctx, L"关联审计"))
+        {
+            size_t totalRows = 0;
+            PopulateCsvPreview(*existingCsv, L"最近本地文件：", L"关联连接数", summaryLbl, csvPreview, totalRows);
+        }
+
+        auditBtn.Click([ctx, modeCombo, kwBox, feedbackHost, summaryLbl, csvPreview, auditBtn, weakRoot](IInspectable const&, RoutedEventArgs const&)
+        {
+            int idx = modeCombo.SelectedIndex();
+            std::wstring modeStr = std::to_wstring(idx + 1);
+            std::vector<std::wstring> inputs{ modeStr };
+            if (idx == 3)
+            {
+                std::wstring kw = core::Trim(kwBox.Text().c_str());
+                if (kw.empty())
+                {
+                    SetNetFeedback(feedbackHost, L"筛选关键词不能为空", L"自定义筛选模式下请输入进程名、PID、IP 或端口关键词。", InfoBarSeverity::Error);
+                    return;
+                }
+                inputs.push_back(kw);
+            }
+            inputs.push_back(L"N");
+
+            auto prevCsv = FindLatestCsvReport(ctx, L"关联审计");
+            auditBtn.IsEnabled(false);
+            SetNetFeedback(feedbackHost, L"正在执行进程-网络关联审计", L"正在联立 netstat -ano 与 tasklist 并生成 TXT/CSV 报表...", InfoBarSeverity::Informational);
+
+            ctx->runModule(L"12_proc_net_audit.bat", L"12 进程-网络连接关联审计", inputs, true,
+                [ctx, weakRoot, auditBtn, feedbackHost, summaryLbl, csvPreview, prevCsv](int code, std::wstring const& fullOutput)
+                {
+                    if (auto alive = weakRoot.get(); !alive) return;
+                    auditBtn.IsEnabled(true);
+                    HandleReportExportFinished(
+                        ctx, code, fullOutput, L"关联审计", L"关联连接数", prevCsv, feedbackHost, summaryLbl, csvPreview,
+                        L"请检查目标机权限、网络/进程状态或筛选条件是否匹配到连接记录。");
+                });
+        });
+
+        return root;
+    }
 }
