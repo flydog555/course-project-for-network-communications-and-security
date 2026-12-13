@@ -1,25 +1,34 @@
 @echo off
 setlocal enabledelayedexpansion
 
+REM ==============================================================================
+REM  模块 07：查看并导出网络状态 (7_net_status.bat)
+REM  所属分类：网络通信与安全防御
+REM  实现思路：
+REM    1. 调用 netstat -ano 抓取所有活跃的 TCP/UDP 连接、监听端口与对应进程 PID
+REM    2. 按用户选择的过滤模式（全部/监听端口/已建立外联/自定义关键词）生成两份报表：
+REM       - TXT 文件：保留原生或筛选后的文本镜像，便于直接阅读
+REM       - CSV 文件：通过 for /f 解析各列字段生成标准逗号分隔表，便于 Excel 分析
+REM    3. 重点解决 TCP(5列，含 State) 与 UDP(4列，无 State) 字段错位问题
+REM ==============================================================================
+
 echo ======================================================
 echo           模块 07：查看网络状态 (netstat)
 echo ======================================================
 echo.
 
-REM 检查管理员权限（完整提取网络连接所有者与状态推荐管理员权限）
+REM 检查管理员权限（部分系统进程连接信息需要高权限才能完整读取）
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo [提示] 当前未以管理员权限运行，部分网络连接详细信息可能受限。
     echo.
 )
 
-REM 提示导出范围与格式说明
 echo 本模块将当前系统的网络连接状态导出为 TXT 与 CSV 双格式文件：
 echo   - 原始文本镜像 (.txt): 完整保留 netstat 原生排版，便于直接阅览
 echo   - 结构化报表 (.csv): 逐行解析提取协议、本地地址、外部地址、状态、PID，便于分析
 echo.
 
-REM 显示导出模式并接收用户选择
 echo 请选择网络状态导出模式：
 echo   [1] 导出全部网络连接与监听端口 (标准模式: TCP + UDP) [默认]
 echo   [2] 仅导出正在监听的端口 (安全审计模式: LISTENING 状态)
@@ -31,10 +40,10 @@ set "EXPORT_MODE="
 set /p "EXPORT_MODE=请输入选项编号 (1-4, 默认 1): "
 if not defined EXPORT_MODE set "EXPORT_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_MODE=%EXPORT_MODE: =%"
 if "%TRIM_MODE%"=="" set "TRIM_MODE=1"
 
+REM 根据模式设置筛选关键词（模式 1 留空表示全量导出）
 set "FILTER_KEYWORD="
 if "!TRIM_MODE!"=="1" (
     set "MODE_DESC=标准模式 (全部连接)"
@@ -79,13 +88,14 @@ set "MODE_DESC=自定义筛选模式 [!FILTER_KEYWORD!]"
 
 :START_EXPORT
 
-REM 获取跨系统/跨区域标准时间戳 (格式: YYYYMMDD_HHMMSS)
+REM 生成标准时间戳 (YYYYMMDD_HHMMSS) 用于报表命名
+REM 因为不同语言版本 Windows 的 %date% 格式不统一，这里优先用 PowerShell，其次用 WMIC，最后才用纯批处理兜底
 set "TIMESTAMP="
 for /f "usebackq tokens=*" %%a in (`powershell -NoProfile -Command "Get-Date -Format 'yyyyMMdd_HHmmss'" 2^>nul`) do (
     set "TIMESTAMP=%%a"
 )
 
-REM 兜底方案1: 尝试通过 wmic 提取无视区域设置的 ISO 标准时间戳
+REM 兜底方案 1：WMIC 的 localdatetime 返回固定 20261213163000... 格式，不受系统区域日期格式影响
 if not defined TIMESTAMP (
     for /f "tokens=2 delims==" %%I in ('wmic os get localdatetime /value 2^>nul') do (
         set "L_DT=%%I"
@@ -93,7 +103,7 @@ if not defined TIMESTAMP (
     )
 )
 
-REM 兜底方案2: 纯批处理提取纯数字构建时间戳
+REM 兜底方案 2：纯批处理截取日期时间数字，并对不足两位的月/日补零
 if not defined TIMESTAMP (
     for %%d in (%date%) do (
         for /f "tokens=1-3 delims=/-. " %%x in ("%%d") do (
@@ -111,7 +121,7 @@ if not defined TIMESTAMP (
     set "TIMESTAMP=!RAW_DATE!_!RAW_TIME:~0,2!!RAW_TIME:~3,2!!RAW_TIME:~6,2!"
 )
 
-REM 确定报表输出目录并自动创建（符合项目 output\reports 目录规范与临时运行降级机制）
+REM 确定报表输出目录，按三级优先级自动创建：项目 output\reports -> 同级 reports -> 系统 TEMP
 set "REPORT_DIR=%~dp0..\output\reports"
 if not exist "!REPORT_DIR!" (
     mkdir "!REPORT_DIR!" >nul 2>&1
@@ -124,7 +134,7 @@ if not exist "!REPORT_DIR!" (
     set "REPORT_DIR=%TEMP%"
 )
 
-REM 规范化绝对路径
+REM 利用 %%~fD 将包含 .. 的相对路径规整为标准绝对路径，方便界面打印查看
 for %%D in ("!REPORT_DIR!") do set "REPORT_DIR=%%~fD"
 
 set "OUT_TXT=!REPORT_DIR!\NetStatus_Report_!TIMESTAMP!.txt"
@@ -135,14 +145,12 @@ echo.
 echo [*] 开始生成网络状态报表 [!MODE_DESC!] ...
 echo [*] 输出目标目录: !REPORT_DIR!
 
-REM 执行 netstat 抓取与解析导出（由调度器推送至目标机，脚本内仅执行本地逻辑）
 set "EXIT_CODE=0"
 
-REM 1. 抓取原始网络连接状态 (netstat -ano)
+REM 1. 执行 netstat -ano（-a 显示所有连接和监听端口，-n 用数字显示 IP 和端口不作反解，-o 显示进程 PID）
 echo [*] 正在抓取系统网络连接状态 (netstat -ano) ...
 netstat -ano > "!TEMP_RAW!"
 
-REM 检查原始网络数据是否抓取成功
 if not exist "!TEMP_RAW!" (
     echo [错误] 无法获取网络状态数据。
     pause
@@ -150,7 +158,7 @@ if not exist "!TEMP_RAW!" (
     exit /b 1
 )
 
-REM 2. 生成原始文本镜像 (TXT 格式)
+REM 2. 生成 TXT 文本镜像报表（全量模式直接复制原文件，筛选模式则加上自定义表头）
 echo [*] 正在导出文本镜像报表 (TXT) ...
 if "!TRIM_MODE!"=="1" (
     copy /y "!TEMP_RAW!" "!OUT_TXT!" >nul 2>&1
@@ -166,22 +174,25 @@ if "!TRIM_MODE!"=="1" (
     ) > "!OUT_TXT!"
 )
 
-REM 3. 逐行解析提取字段并导出结构化报表 (CSV 格式)
+REM 3. 逐行解析字段并写入 CSV 数据表
 echo [*] 正在解析网络连接字段并导出数据报表 (CSV) ...
 
-REM 写入 CSV 表头（标准逗号分隔字段）
+REM 写入 CSV 表头（注意重定向符号 > 前面不能加空格）
 echo "协议","本地地址","外部地址","状态","PID"> "!OUT_CSV!"
 
 set "CONN_COUNT=0"
 
-REM 确定解析数据源：全量或根据关键字预筛选
+REM 若处于筛选模式，先用 findstr 过滤出一份中间数据文件再遍历解析
 set "PARSE_SRC=!TEMP_RAW!"
 if "!TRIM_MODE!" neq "1" (
     set "PARSE_SRC=%TEMP%\netstat_filter_!TIMESTAMP!.tmp"
     findstr /i "!FILTER_KEYWORD!" "!TEMP_RAW!" > "!PARSE_SRC!" 2>nul
 )
 
-REM 使用 for /f 逐行解析 netstat 输出并提取协议、本地地址、外部地址、状态、PID
+REM 解析逻辑说明：
+REM   TCP 行有 5 列：协议  本地地址  外部地址  状态  PID
+REM   UDP 是无连接协议，没有 State 状态列，只有 4 列：协议  本地地址  外部地址  PID
+REM   因此这里用 if 判断 PROTO 类型，给 UDP 的状态统一填充 "*"，再从第 4 列 %%d 取 PID
 for /f "usebackq tokens=1-5" %%a in ("!PARSE_SRC!") do (
     set "PROTO=%%a"
     set "LOCAL_ADDR=%%b"
@@ -206,7 +217,7 @@ if "!TRIM_MODE!" neq "1" (
     if exist "!PARSE_SRC!" del /f /q "!PARSE_SRC!" >nul 2>&1
 )
 
-REM 严格校验报表文件是否成功创建且非空
+REM 检查两个导出文件是否都存在且字节大小 %%~zF 大于 0
 set "ERR_TXT=0"
 set "ERR_CSV=0"
 
@@ -236,7 +247,7 @@ if %EXIT_CODE% equ 0 (
     echo [统计] 当前共捕获并记录了 !CONN_COUNT! 条网络连接记录。
     echo.
     
-    REM 提示用户是否需要即时预览导出的网络状态
+    REM 询问用户是否直接在当前命令行窗口预览文本报表内容
     set "VIEW_NOW="
     set /p "VIEW_NOW=是否在当前控制台预览网络状态报表？(Y/N, 默认 N): "
     if not defined VIEW_NOW set "VIEW_NOW=N"

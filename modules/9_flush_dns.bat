@@ -1,19 +1,28 @@
 @echo off
 setlocal enabledelayedexpansion
 
+REM ==============================================================================
+REM  模块 09：刷新 DNS 缓存 (9_flush_dns.bat)
+REM  所属分类：网络通信与安全防御
+REM  通信安全原理：
+REM    Windows 客户端会把查询过的域名-IP 映射缓存在本地以加快访问速度，但若本地缓存
+REM    被恶意 DNS 投毒污染，或者在修复了被篡改的 hosts / 切换了 DNS 服务器后，
+REM    旧的错误解析记录仍会生效。通过 ipconfig /flushdns 清空本地解析缓存，
+REM    可以强制系统向受信任的 DNS 服务器重新发起解析，消除缓存投毒隐患。
+REM ==============================================================================
+
 echo ======================================================
 echo           模块 09：刷新 DNS 缓存 (ipconfig /flushdns)
 echo ======================================================
 echo.
 
-REM 检查管理员权限（刷新与重置 DNS 服务建议管理员权限）
+REM 检查管理员权限（其中“深度重置”里的 registerdns 需要管理员权限）
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo [提示] 当前未以管理员权限运行，建议以管理员身份运行以获得完整权限。
     echo.
 )
 
-REM 提示功能作用并展示操作选项
 echo 本模块用于维护本地 DNS 解析缓存：
 echo   - 清除本地 DNS 解析客户端缓存记录
 echo   - 防范与消除 DNS 投毒污染及恶意劫持条目
@@ -30,11 +39,9 @@ set "OP_MODE="
 set /p "OP_MODE=请输入选项编号 (0-3, 默认 1): "
 if not defined OP_MODE set "OP_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_MODE=%OP_MODE: =%"
 if "%TRIM_MODE%"=="" set "TRIM_MODE=1"
 
-REM 校验是否取消操作
 if "!TRIM_MODE!"=="0" (
     echo.
     echo [*] 操作已取消。
@@ -57,7 +64,7 @@ exit /b 1
 echo.
 echo [*] 正在刷新本地 DNS 解析缓存 ...
 
-REM 执行 ipconfig /flushdns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 清空 DNS Client 服务中的本地解析缓存
 ipconfig /flushdns
 
 set "EXIT_CODE=%errorlevel%"
@@ -75,7 +82,7 @@ echo.
 echo [*] 正在读取当前本地 DNS 解析缓存条目 ...
 echo ------------------------------------------------------
 
-REM 执行 displaydns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 读取当前缓存中的域名解析记录，可用于排查是否存在异常域名指向
 ipconfig /displaydns
 set "EXIT_CODE=%errorlevel%"
 
@@ -94,7 +101,7 @@ echo.
 echo [*] 正在执行 DNS 深度重置 (刷新缓存并重新注册 DNS) ...
 echo.
 
-REM 执行 flushdns 与 registerdns 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 分两步执行并分别记录返回值，方便区分是清空缓存失败还是重新注册失败
 echo [*] 步骤 1/2: 正在刷新本地 DNS 解析缓存 ...
 ipconfig /flushdns
 set "FLUSH_CODE=%errorlevel%"

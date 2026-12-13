@@ -1,19 +1,27 @@
 @echo off
 setlocal enabledelayedexpansion
 
+REM ==============================================================================
+REM  模块 08：指定时间执行程序 (8_schedule_task.bat)
+REM  所属分类：网络通信与安全防御 / 自动化运维调度
+REM  实现思路：
+REM    1. 封装 Windows 计划任务命令行工具 schtasks，支持创建、查询、立即触发与删除任务
+REM    2. 支持 ONCE(单次)、DAILY(每日)、HOURLY(每小时)、ONSTART(开机)、ONLOGON(登录) 5 种触发器
+REM    3. 创建任务时若未指定时间，会自动计算“当前系统时间 + 3 分钟”作为默认启动时间
+REM ==============================================================================
+
 echo ======================================================
 echo       模块 08：指定时间执行程序 (schtasks)
 echo ======================================================
 echo.
 
-REM 检查管理员权限（创建与管理计划任务通常需要系统管理员权限）
+REM 检查管理员权限（注册最高权限计划任务 /rl HIGHEST 需要管理员身份）
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo [提示] 当前未以管理员权限运行，创建或操作计划任务可能失败或需要提权。
     echo.
 )
 
-REM 提示功能作用并展示操作选项
 echo 本模块用于在系统中配置与调度定时执行任务：
 echo   - 支持设定单次 (ONCE) 或周期性执行指定程序
 echo   - 适用于自动化安全巡检、定时报表抓取、定期维护脚本运行
@@ -30,11 +38,9 @@ set "OP_MODE="
 set /p "OP_MODE=请输入选项编号 (0-4, 默认 1): "
 if not defined OP_MODE set "OP_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_MODE=%OP_MODE: =%"
 if "%TRIM_MODE%"=="" set "TRIM_MODE=1"
 
-REM 校验是否取消操作
 if "!TRIM_MODE!"=="0" (
     echo.
     echo [*] 操作已取消。
@@ -56,7 +62,7 @@ exit /b 1
 
 :OP_CREATE
 echo.
-REM 1. 输入任务唯一名称
+REM 1. 接收计划任务的唯一名称标识
 set "TASK_NAME="
 set /p "TASK_NAME=请输入任务标识名称 (如 SecTask_Report): "
 if not defined TASK_NAME (
@@ -76,7 +82,7 @@ if "%TRIM_NAME%"=="" (
     exit /b 1
 )
 
-REM 2. 输入要执行的程序路径或命令
+REM 2. 接收待定时启动的程序或脚本完整路径
 set "TASK_RUN="
 set /p "TASK_RUN=请输入要执行的程序完整路径或命令 (如 C:\Windows\System32\calc.exe): "
 if not defined TASK_RUN (
@@ -87,7 +93,7 @@ if not defined TASK_RUN (
     exit /b 1
 )
 
-REM 去除首尾可能包含的双引号
+REM 去掉用户拖入文件或复制路径时可能自带的双引号，方便后面统一拼装引号
 set "TRIM_RUN=!TASK_RUN:"=!"
 if "%TRIM_RUN%"=="" (
     echo.
@@ -97,7 +103,7 @@ if "%TRIM_RUN%"=="" (
     exit /b 1
 )
 
-REM 3. 选择执行触发周期
+REM 3. 选择计划任务触发频率
 echo.
 echo 请选择计划触发周期：
 echo   [1] 仅单次执行 (ONCE, 默认)
@@ -121,7 +127,7 @@ if "!TRIM_SC!"=="3" set "SC_TYPE=HOURLY"
 if "!TRIM_SC!"=="4" set "SC_TYPE=ONSTART"
 if "!TRIM_SC!"=="5" set "SC_TYPE=ONLOGON"
 
-REM 对于 ONSTART 和 ONLOGON，无需指定具体时间
+REM ONSTART 和 ONLOGON 属于事件触发，不需要传 /st 启动时间参数，直接跳过时间输入
 set "TIME_PARAM="
 if "!SC_TYPE!"=="ONCE" goto :INPUT_TIME
 if "!SC_TYPE!"=="DAILY" goto :INPUT_TIME
@@ -133,7 +139,10 @@ echo.
 set "START_TIME="
 set /p "START_TIME=请输入执行时间 (24小时制 HH:mm, 如 14:30, 留空默认为当前时间后3分钟): "
 if not defined START_TIME (
-    REM 获取当前系统时间并默认向后偏移 3 分钟
+    REM 批处理技巧说明：
+    REM   1. %time: =0% 把上午小时前面的空格补成 0（例如 " 9:05" -> "09:05"）
+    REM   2. 在 set /a 算术运算中，08、09 等以 0 开头的数字会被当成非法八进制数而报错！
+    REM   3. 解决办法是先在前面拼一个 1（变成 108、109）再减去 100，就能安全得到十进制整数并加上 3 分钟
     for /f "tokens=1-2 delims=:." %%a in ("%time: =0%") do (
         set /a "CALC_M=1%%b - 100 + 3"
         set /a "CALC_H=1%%a - 100"
@@ -149,7 +158,6 @@ if not defined START_TIME (
     echo [*] 已自动设定执行时间为: !START_TIME!
 )
 
-REM 校验去除空格后的时间
 set "TRIM_TIME=%START_TIME: =%"
 if "%TRIM_TIME%"=="" set "TRIM_TIME=12:00"
 set "TIME_PARAM=/st !TRIM_TIME!"
@@ -178,8 +186,9 @@ if /i "!TRIM_CONFIRM!"=="N" (
 echo.
 echo [*] 正在向系统注册定时计划任务 ...
 
-REM 执行 schtasks /create 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
-REM 使用 /f 参数覆盖同名旧任务，/rl HIGHEST 允许提权运行
+REM 调用 schtasks /create 创建任务：
+REM   /tn 任务名, /tr 要执行的程序路径（用 \" 转义内层引号以兼容带空格的路径）,
+REM   /sc 触发频率, /rl HIGHEST 以最高权限运行, /f 同名任务直接覆盖
 schtasks /create /tn "!TRIM_NAME!" /tr "\"!TRIM_RUN!\"" /sc !SC_TYPE! !TIME_PARAM! /rl HIGHEST /f
 
 set "EXIT_CODE=%errorlevel%"
@@ -201,7 +210,7 @@ echo.
 echo [*] 正在检索计划任务状态 ...
 echo ----------------------------------------------------------------------
 
-REM 执行 schtasks /query 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 若输入了具体名称则带 /v 显示详细信息；否则过滤掉系统自带的 Microsoft 任务，只看自定义任务
 if defined QUERY_NAME (
     set "TRIM_QNAME=%QUERY_NAME: =%"
     schtasks /query /tn "!TRIM_QNAME!" /fo TABLE /v
@@ -243,7 +252,6 @@ if "%TRIM_RNAME%"=="" (
 echo.
 echo [*] 正在立即启动任务 [!TRIM_RNAME!] ...
 
-REM 执行 schtasks /run 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
 schtasks /run /tn "!TRIM_RNAME!"
 
 set "EXIT_CODE=%errorlevel%"
@@ -293,7 +301,7 @@ if /i not "!TRIM_CONFIRM!"=="Y" (
 echo.
 echo [*] 正在删除定时任务 [!TRIM_DNAME!] ...
 
-REM 执行 schtasks /delete 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM /f 表示强制删除且不弹出交互确认提示
 schtasks /delete /tn "!TRIM_DNAME!" /f
 
 set "EXIT_CODE=%errorlevel%"

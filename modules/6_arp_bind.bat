@@ -1,12 +1,25 @@
 @echo off
 setlocal enabledelayedexpansion
 
+REM ==============================================================================
+REM  模块 06：IP-MAC 静态绑定功能 (6_arp_bind.bat)
+REM  所属分类：网络通信与安全防御
+REM  通信安全原理：
+REM    局域网内 ARP 协议没有身份验证机制，攻击者可以不断发送伪造的 ARP 响应包，
+REM    篡改主机缓存中的“网关 IP -> MAC”映射（即 ARP 欺骗 / 中间人攻击），
+REM    从而窃听或阻断通信。通过将关键节点的 IP 与 MAC 绑定为静态（Static）条目，
+REM    系统将不再接收动态 ARP 广播覆盖，从而抵御 ARP 欺骗攻击。
+REM  技术细节：
+REM    Windows Vista 之后静态绑定优先使用 netsh interface ipv4 add/set neighbors，
+REM    这里同时保留 arp -s 作为备选兼容方案。
+REM ==============================================================================
+
 echo ======================================================
 echo           模块 06：IP-MAC 绑定功能 (ARP 防御)
 echo ======================================================
 echo.
 
-REM 检查管理员权限（系统核心网络配置与 ARP 静态绑定需管理员权限）
+REM 检查管理员权限（修改系统 ARP 邻居表需要管理员权限）
 net session >nul 2>&1
 if !errorlevel! neq 0 (
     echo [提示] 当前未以管理员权限运行，修改网络 ARP 绑定可能需要管理员权限。
@@ -14,14 +27,13 @@ if !errorlevel! neq 0 (
     echo.
 )
 
-REM 提示功能作用与通信安全防护原理
+REM 说明本模块在局域网通信安全中的防护作用
 echo 本模块用于局域网通信安全加固与 ARP 欺骗防御：
 echo   - 静态绑定关键网络节点（如默认网关/核心服务器）的 IP 与 MAC 映射
 echo   - 防范局域网 ARP 欺骗（ARP Spoofing）、中间人攻击与流量劫持
 echo   - 支持通过 netsh interface ipv4 及 arp -s 命令进行双重容错绑定
 echo.
 
-REM 显示操作选项并接收用户选择
 echo 请选择要执行的操作：
 echo   [1] 手动添加/设置静态 IP-MAC 绑定 (默认)
 echo   [2] 查看当前 ARP 映射表与绑定状态 (arp -a)
@@ -34,11 +46,9 @@ set "OP_MODE="
 set /p "OP_MODE=请输入选项编号 (0-4, 默认 1): "
 if not defined OP_MODE set "OP_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_MODE=%OP_MODE: =%"
 if "%TRIM_MODE%"=="" set "TRIM_MODE=1"
 
-REM 校验是否取消操作
 if "!TRIM_MODE!"=="0" (
     echo.
     echo [*] 操作已取消。
@@ -73,7 +83,6 @@ if not defined TARGET_IP (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空
 set "TRIM_IP=%TARGET_IP: =%"
 if "%TRIM_IP%"=="" (
     echo.
@@ -83,7 +92,7 @@ if "%TRIM_IP%"=="" (
     exit /b 1
 )
 
-REM 校验 IP 地址基本格式（需包含点号）
+REM 简单格式校验：把变量中的点号替换为空后，如果字符串和原来一样说明里面没有点号
 if "!TRIM_IP:.=!"=="!TRIM_IP!" (
     echo.
     echo [错误] IP 地址格式不合法，必须包含分段点号 [如 192.168.1.1]！
@@ -102,7 +111,6 @@ if not defined TARGET_MAC (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空，并规范化 MAC 分隔符
 set "TRIM_MAC=%TARGET_MAC: =%"
 if "%TRIM_MAC%"=="" (
     echo.
@@ -111,6 +119,7 @@ if "%TRIM_MAC%"=="" (
     endlocal
     exit /b 1
 )
+REM 统一格式：如果用户输入的是冒号分隔的 MAC（如 00:11:...），自动转换为 Windows 常用的短横线格式
 set "TRIM_MAC=!TRIM_MAC::=-!"
 
 set "DEFAULT_IFACE=以太网"
@@ -118,6 +127,8 @@ set "IFACE_NAME="
 set /p "IFACE_NAME=请输入网络接口名称 (如 以太网 或 WLAN, 默认: !DEFAULT_IFACE!): "
 if not defined IFACE_NAME set "IFACE_NAME=!DEFAULT_IFACE!"
 
+REM 注意网卡名称里本身可能带有空格（例如“本地连接 2”），不能直接把所有空格替换掉，
+REM 所以用 CHECK_IFACE 判空后，用 for /f tokens=* 仅去除前导空格
 set "CHECK_IFACE=!IFACE_NAME: =!"
 if "!CHECK_IFACE!"=="" (
     set "TRIM_IFACE=!DEFAULT_IFACE!"
@@ -132,7 +143,10 @@ echo [*] 目标网络接口: [!TRIM_IFACE!]
 echo.
 echo [*] 正在执行静态 IP-MAC 绑定 ...
 
-REM 执行 netsh / arp 命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 三级容错绑定流程：
+REM   1. 优先尝试 netsh add neighbors 新增静态邻居项
+REM   2. 若该 IP 已有条目（add 可能会失败），改用 netsh set neighbors 覆盖更新
+REM   3. 若 netsh 仍不成功，降级调用传统的 arp -s 命令并检查错误输出和 arp -a 结果
 set "EXIT_CODE=1"
 set "METHOD_USED="
 set "ERR_TMP=%TEMP%\arp_bind_err_%random%.tmp"
@@ -148,6 +162,7 @@ if !errorlevel! equ 0 (
         set "METHOD_USED=netsh interface ipv4 set"
     ) else (
         arp -s !TRIM_IP! !TRIM_MAC! >"!ERR_TMP!" 2>&1
+        REM 某些 Windows 环境下 arp -s 失败时返回码仍可能是 0，因此通过检查错误日志字节数 %%~zF 是否大于 0 来辅助判断
         set "ARP_HAS_ERR=0"
         if exist "!ERR_TMP!" (
             for %%F in ("!ERR_TMP!") do if %%~zF gtr 0 set "ARP_HAS_ERR=1"
@@ -195,7 +210,6 @@ echo.
 echo [*] 正在查询系统当前 ARP 缓存表 (arp -a) ...
 echo ------------------------------------------------------
 
-REM 执行 arp -a 命令读取当前 ARP 映射表（由调度器推送至目标机，脚本内仅执行本地逻辑）
 arp -a
 set "EXIT_CODE=!errorlevel!"
 
@@ -222,7 +236,6 @@ if not defined TARGET_IP (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空
 set "TRIM_IP=%TARGET_IP: =%"
 if "%TRIM_IP%"=="" (
     echo.
@@ -247,7 +260,7 @@ if "!CHECK_IFACE!"=="" (
 echo.
 echo [*] 正在解除 IP [!TRIM_IP!] 在接口 [!TRIM_IFACE!] 上的静态绑定 ...
 
-REM 执行 netsh 与 arp 删除命令（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 先尝试 netsh delete neighbors，若失败则降级调用 arp -d 删除缓存条目
 set "EXIT_CODE=1"
 set "DEL_TMP=%TEMP%\arp_del_err_%random%.tmp"
 netsh interface ipv4 delete neighbors "!TRIM_IFACE!" "!TRIM_IP!" >"!DEL_TMP!" 2>&1
@@ -279,7 +292,8 @@ echo ===================== 一键自动绑定当前默认网关 =====================
 echo.
 echo [*] 正在探测本地默认网关 IP 与活动网络适配器 ...
 
-REM 1. 尝试从活动路由表中提取默认网关 IP（使用临时文件避免管道与括号嵌套语法冲突）
+REM 步骤 1：从路由表 (route print 0.0.0.0) 提取默认网关 IP
+REM 注：把命令输出先存到临时文件再通过 usebackq 读取，可以避免 for /f 嵌套管道导致的批处理语法解析问题
 set "GW_IP="
 set "ROUTE_TMP=%TEMP%\route_gw_%random%.tmp"
 route print 0.0.0.0 > "!ROUTE_TMP!" 2>nul
@@ -287,6 +301,7 @@ if exist "!ROUTE_TMP!" (
     for /f "usebackq tokens=3" %%g in ("!ROUTE_TMP!") do (
         if not defined GW_IP (
             set "TEST_VAL=%%g"
+            REM 确认第 3 列包含点号且不是 0.0.0.0，即为默认网关地址
             if not "!TEST_VAL:.=!"=="!TEST_VAL!" (
                 if not "!TEST_VAL!"=="0.0.0.0" set "GW_IP=!TEST_VAL!"
             )
@@ -295,7 +310,7 @@ if exist "!ROUTE_TMP!" (
     del /f /q "!ROUTE_TMP!" >nul 2>&1
 )
 
-REM 2. 备用方案: 从 ipconfig 解析默认网关
+REM 备用提取方案：若 route print 未能解析出网关，则改从 ipconfig 输出按冒号提取
 if not defined GW_IP (
     set "IPCFG_TMP=%TEMP%\ipcfg_gw_%random%.tmp"
     ipconfig > "!IPCFG_TMP!" 2>nul
@@ -325,11 +340,11 @@ if not defined GW_IP (
 
 echo [*] 成功识别到默认网关 IP: [!GW_IP!]
 
-REM 发送单次 ICMP Echo 探测请求，刷新并激活本地 ARP 缓存
+REM 步骤 2：向网关发送 1 个 ICMP ping 包，强制系统刷新出网关的 ARP 缓存条目
 echo [*] 正在向网关发送探测包以刷新 ARP 缓存表 ...
 ping -n 1 -w 1000 !GW_IP! >nul 2>&1
 
-REM 从 ARP 缓存表中提取网关对应的物理 MAC 地址（使用临时文件存储结果）
+REM 步骤 3：从 arp -a 结果的第 2 列提取包含短横线的物理 MAC 地址
 set "GW_MAC="
 set "ARP_TMP=%TEMP%\arp_gw_%random%.tmp"
 arp -a !GW_IP! > "!ARP_TMP!" 2>nul
@@ -356,6 +371,8 @@ set "GW_MAC=!GW_MAC::=-!"
 
 echo [*] 成功获取到网关物理 MAC: [!GW_MAC!]
 
+REM 步骤 4：通过 PowerShell 查询当前正在使用的默认路由网卡名称（如“以太网”或“WLAN”）
+REM 如果 PowerShell 查询不到，就默认使用“以太网”
 set "DEFAULT_IFACE="
 for /f "usebackq tokens=*" %%i in (powershell -NoProfile -Command "(Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue ^| Sort-Object RouteMetric ^| Select-Object -First 1).InterfaceAlias" 2^>nul) do (
     if not defined DEFAULT_IFACE set "DEFAULT_IFACE=%%i"
@@ -365,7 +382,7 @@ echo [*] 选定网络接口: [!DEFAULT_IFACE!]
 echo.
 echo [*] 正在将默认网关 [!GW_IP!] -^> [!GW_MAC!] 执行静态绑定 ...
 
-REM 执行静态绑定操作（由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 步骤 5：同样采用 netsh add -> netsh set -> arp -s 三级容错完成网关静态绑定
 set "GW_BIND_OK=0"
 set "GW_ERR_TMP=%TEMP%\arp_gw_err_%random%.tmp"
 netsh interface ipv4 add neighbors "!DEFAULT_IFACE!" "!GW_IP!" "!GW_MAC!" >"!GW_ERR_TMP!" 2>&1
@@ -404,4 +421,5 @@ goto :END_SCRIPT
 
 :END_SCRIPT
 pause
+REM 用 & 把 endlocal 和 exit /b 写在同一行，保证退出码在释放局部变量前正确传递出去
 endlocal & exit /b %EXIT_CODE%

@@ -2,17 +2,21 @@
 setlocal enabledelayedexpansion
 
 REM ==============================================================================
-REM  core/check_admin.bat
-REM  功能：UAC 管理员权限检测与自动提权调度器
-REM  规范：
-REM    2. 支持作为子程序调用（call check_admin.bat），检测权限并返回 errorlevel（0=是，1=否）
-REM    3. 支持传入参数 /elevate 或在无管理员权限时弹出 UAC 提权请求并重新拉起脚本
-REM    4. 兼容直接运行、子模块调用及 SSH/无控制台环境
+REM  core/check_admin.bat - UAC 管理员权限检测与自动提权公共库
+REM  作用：修改 hosts、设置 ARP 静态绑定、添加防火墙规则等都需要系统管理员权限，
+REM        本脚本用于统一检测当前进程是否具备管理员特权，并在需要时触发 UAC 提权。
+REM  调用方式：
+REM    check_admin.bat /check              -> 仅静默检测，返回 0(有权限) 或 1(无权限)
+REM    check_admin.bat /prompt             -> 提示用户并询问是否提权（默认模式）
+REM    check_admin.bat /elevate [脚本路径] -> 直接弹出 UAC 框并以管理员身份重启指定脚本
 REM ==============================================================================
 
 
 REM 1. 检测当前是否具备管理员权限
-REM 采用 net session 和 fltmc 双重校验，确保准确可靠
+REM 这里采用 net session 和 fltmc 双重检测：
+REM   - net session 正常情况下只有管理员能执行成功；
+REM   - 如果目标机禁用了 Server 服务导致 net session 误判，还可以用 fltmc（筛选器管理器）兜底；
+REM   - >nul 2>&1 的意思是把正常输出和错误输出都屏蔽掉，只保留退出码 errorlevel
 net session >nul 2>&1
 if %errorlevel% equ 0 (
     endlocal
@@ -25,12 +29,8 @@ if %errorlevel% equ 0 (
     exit /b 0
 )
 
-REM 2. 若未具备管理员权限，分析调用参数
-REM 参数模式：
-REM   check_admin.bat /check   -> 仅静默检查，不提示不提权，返回 1
-REM   check_admin.bat /prompt  -> 打印错误与提示信息，暂停后返回 1（默认模式）
-REM   check_admin.bat /elevate [目标脚本路径] [可选参数...] -> 自动弹出 UAC 提权并以管理员身份启动目标脚本
-
+REM 2. 走到这里说明当前不是管理员权限，接下来根据传入的第一个参数决定处理方式
+REM %~1 中的波浪号 ~ 表示自动去掉参数两端可能存在的双引号
 set "ACTION_MODE=%~1"
 
 if /i "%ACTION_MODE%"=="/check" (
@@ -42,7 +42,7 @@ if /i "%ACTION_MODE%"=="/elevate" (
     goto :DO_ELEVATE
 )
 
-REM 3. 默认交互式提示模式（/prompt 或无参数时）
+REM 3. 默认交互式提示模式（未传参或传入 /prompt 时进入）
 echo [警告] 当前未检测到管理员权限！
 echo [提示] 该操作涉及系统底层或网络配置（如 hosts、ARP 绑定、用户管理等），需要管理员特权。
 echo.
@@ -61,21 +61,21 @@ if /i "!TRIM_UAC!"=="Y" (
 )
 
 :DO_ELEVATE
-REM 4. 自动提权逻辑
-REM 如果提供了第二个参数，则提权启动该参数指定的脚本；否则提权重新启动调用者或当前窗口
+REM 4. 自动 UAC 提权逻辑
+REM 如果调用时传了第二个参数（%~2），就以管理员身份运行那个指定脚本；没传则默认重新拉起 main.bat
 set "TARGET_CMD=%~2"
 if not defined TARGET_CMD (
-    REM 默认尝试以管理员身份重新运行 main.bat（如果存在）或启动提权 CMD
     if exist "%~dp0..\main.bat" (
         set "TARGET_CMD=%~dp0..\main.bat"
     ) else (
+        REM %comspec% 是 Windows 环境变量，指向系统自带的 cmd.exe 路径
         set "TARGET_CMD=%comspec%"
     )
 )
 
 echo [*] 正在请求 UAC 提权提升至管理员身份 ...
 
-REM 优先尝试 PowerShell Start-Process -Verb RunAs 提权
+REM 优先方案：用 PowerShell 的 Start-Process -Verb RunAs 触发系统 UAC 弹窗
 where powershell >nul 2>&1
 if %errorlevel% equ 0 (
     powershell -NoProfile -ExecutionPolicy Bypass -Command "Start-Process cmd.exe -ArgumentList '/c \"\"%TARGET_CMD%\"\"' -Verb RunAs" >nul 2>&1
@@ -86,7 +86,8 @@ if %errorlevel% equ 0 (
     )
 )
 
-REM 备选方案：通过 VBScript 临时脚本触发 Shell.Application.ShellExecute RunAs
+REM 备选方案：如果 PowerShell 被策略禁用，则动态生成一个临时 VBScript 调用 ShellExecute("runas")
+REM 注意：批处理里 ^ 是转义符，用来把圆括号 ^( ^) 当作普通文本 echo 到 .vbs 文件里
 set "VBS_TEMP=%TEMP%\uac_elevate_%RANDOM%.vbs"
 (
     echo Set UAC = CreateObject^("Shell.Application"^)
@@ -95,6 +96,7 @@ set "VBS_TEMP=%TEMP%\uac_elevate_%RANDOM%.vbs"
 
 if exist "%VBS_TEMP%" (
     cscript //nologo "%VBS_TEMP%" >nul 2>&1
+    REM 用完之后立即删除临时脚本，避免留下垃圾文件
     del /f /q "%VBS_TEMP%" >nul 2>&1
     echo [成功] 已通过 VBScript 发起 UAC 提权请求。
     endlocal

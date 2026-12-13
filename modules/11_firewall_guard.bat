@@ -1,17 +1,29 @@
 @echo off
 setlocal enabledelayedexpansion
 
+REM ==============================================================================
+REM  模块 11：防火墙动态封禁与高危端口管控 (11_firewall_guard.bat)
+REM  所属分类：网络通信与安全防御（拓展安全模块）
+REM  通信安全原理与工程设计：
+REM    1. 封装 Windows 高级安全防火墙 (netsh advfirewall)，实现恶意 IP 阻断与高危端口加固
+REM       （如 445/135-139 SMB 勒索病毒高危端口、3389 远程桌面爆破端口）
+REM    2. 所有本工具创建的新规则统一以 "SecGuard_" 作为前缀命名，方便后续检索与一键清理，
+REM       不会误删 Windows 系统原有的默认防火墙策略
+REM    3. 防断连保护：在远程 SSH 运维模式下，如果待封禁端口包含 22、2322 或 REMOTE_PORT，
+REM       会自动弹出高风险二次确认，防止把当前自己的远程管理通道封死
+REM ==============================================================================
+
 echo ======================================================
 echo       模块 11：防火墙动态封禁与高危端口管控 (netsh)
 echo ======================================================
 echo.
 
-REM 若全局配置未加载且本地存在 config.bat，则引入以获取 SSH 管理端口等参数
+REM 若未加载全局配置，尝试引入 config.bat 以读取当前 SSH 远程管理端口 (REMOTE_PORT)
 if not defined REMOTE_PORT (
     if exist "%~dp0..\config.bat" call "%~dp0..\config.bat" >nul 2>&1
 )
 
-REM 检查管理员权限（添加、删除防火墙规则及修改防火墙状态需管理员权限）
+REM 检查管理员权限（修改 Windows 防火墙规则与全局状态需要管理员权限）
 net session >nul 2>&1
 if %errorlevel% neq 0 (
     echo [提示] 当前未以管理员权限运行，添加或删除防火墙规则可能需要管理员权限。
@@ -19,14 +31,12 @@ if %errorlevel% neq 0 (
     echo.
 )
 
-REM 提示功能作用与通信安全防护原理
 echo 本模块基于 Windows 高级安全防火墙实现动态应急阻断与端口加固：
 echo   - 支持一键封禁可疑外联 IP 地址（入站 / 出站 / 双向阻断）
 echo   - 支持一键封禁 445、135-139、3389 等勒索病毒与远程高危端口
 echo   - 支持实时检索、精准解除与清理工具包创建的 SecGuard 防护规则
 echo.
 
-REM 显示操作选项并接收用户选择
 echo 请选择要执行的操作：
 echo   [1] 封禁指定可疑 IP 地址 (默认)
 echo   [2] 封禁高危端口或自定义端口 (445/135-139/3389)
@@ -40,11 +50,9 @@ set "OP_MODE="
 set /p "OP_MODE=请输入选项编号 (0-5, 默认 1): "
 if not defined OP_MODE set "OP_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_MODE=!OP_MODE: =!"
 if "%TRIM_MODE%"=="" set "TRIM_MODE=1"
 
-REM 校验是否取消操作
 if "!TRIM_MODE!"=="0" (
     echo.
     echo [*] 操作已取消。
@@ -80,7 +88,6 @@ if not defined TARGET_IP (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空
 set "TRIM_IP=!TARGET_IP: =!"
 if not defined TRIM_IP (
     echo.
@@ -90,7 +97,7 @@ if not defined TRIM_IP (
     exit /b 1
 )
 
-REM 校验是否包含双引号，防止破坏后续命令行引号边界
+REM 输入合法性校验 1：禁止包含双引号，防止破坏后续命令行引号边界或产生命令注入风险
 echo(!TRIM_IP!| findstr /c:"\"" >nul 2>&1
 if !errorlevel! equ 0 (
     echo.
@@ -100,7 +107,7 @@ if !errorlevel! equ 0 (
     exit /b 1
 )
 
-REM 校验 IP 字符合法性（仅允许数字、十六进制字母、点号、冒号、连字符与 CIDR 斜杠）
+REM 输入合法性校验 2：利用 delims 白名单校验字符，只允许 IPv4/IPv6/CIDR 网段所需的字符
 set "IP_CHAR_OK=1"
 for /f "delims=0123456789abcdefABCDEF.:/-" %%c in ("!TRIM_IP!") do set "IP_CHAR_OK=0"
 if "!IP_CHAR_OK!"=="0" (
@@ -111,7 +118,7 @@ if "!IP_CHAR_OK!"=="0" (
     exit /b 1
 )
 
-REM 校验 IP 地址基本格式（IPv4 需含点号，IPv6 需含冒号）
+REM 输入合法性校验 3：IPv4 必须含点号，IPv6 必须含冒号
 set "IP_FMT_OK=0"
 if not "!TRIM_IP:.=!"=="!TRIM_IP!" set "IP_FMT_OK=1"
 if not "!TRIM_IP::=!"=="!TRIM_IP!" set "IP_FMT_OK=1"
@@ -123,7 +130,7 @@ if "!IP_FMT_OK!"=="0" (
     exit /b 1
 )
 
-REM 校验危险特殊地址（禁止封禁 0.0.0.0，对本地回环地址进行二次确认）
+REM 安全保护：禁止直接封禁通配地址 0.0.0.0，对本机回环地址 127.0.0.1 / ::1 进行二次确认
 if "!TRIM_IP!"=="0.0.0.0" (
     echo.
     echo [错误] 不允许封禁通配地址 0.0.0.0！
@@ -163,7 +170,6 @@ set "DIR_CHOICE="
 set /p "DIR_CHOICE=请输入选项编号 (1-3, 默认 1): "
 if not defined DIR_CHOICE set "DIR_CHOICE=1"
 
-REM 校验去除空格后的方向选项
 set "TRIM_DIR=!DIR_CHOICE: =!"
 if "%TRIM_DIR%"=="" set "TRIM_DIR=1"
 
@@ -187,7 +193,7 @@ if "!TRIM_DIR!"=="1" (
     exit /b 1
 )
 
-REM 将规则名中的斜杠与冒号替换为下划线，确保规则名称清晰规范
+REM 规范化规则名称：把 CIDR 斜杠和 IPv6 冒号替换为下划线，统一加上 SecGuard_BlockIP_ 前缀
 set "RULE_IP_TAG=!TRIM_IP:/=_!"
 set "RULE_IP_TAG=!RULE_IP_TAG::=_!"
 set "RULE_IN=SecGuard_BlockIP_!RULE_IP_TAG!_IN"
@@ -198,7 +204,7 @@ echo [*] 目标封禁 IP: [!TRIM_IP!]
 echo [*] 封禁策略方向: !DIR_DESC!
 echo [*] 正在向 Windows 防火墙写入阻断规则 ...
 
-REM 执行 netsh advfirewall 命令（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 写入防火墙规则前先尝试删除同名旧规则，保证重复执行不会产生冗余条目
 set "EXIT_CODE=0"
 set "ERR_TMP=%TEMP%\fw_ip_err_%random%.tmp"
 if exist "!ERR_TMP!" del /f /q "!ERR_TMP!" >nul 2>&1
@@ -254,7 +260,6 @@ set "PORT_MODE="
 set /p "PORT_MODE=请输入选项编号 (0-3, 默认 1): "
 if not defined PORT_MODE set "PORT_MODE=1"
 
-REM 校验去除空格后的选项
 set "TRIM_PMODE=!PORT_MODE: =!"
 if "%TRIM_PMODE%"=="" set "TRIM_PMODE=1"
 
@@ -307,7 +312,6 @@ if not defined RAW_PORT (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空
 set "TRIM_PORT=!RAW_PORT: =!"
 if "%TRIM_PORT%"=="" (
     echo.
@@ -317,7 +321,7 @@ if "%TRIM_PORT%"=="" (
     exit /b 1
 )
 
-REM 校验端口格式是否仅包含数字、逗号与连字符
+REM 校验端口格式：仅允许数字、逗号（多端口分隔）与短横线（端口范围）
 set "PORT_VALID=1"
 for /f "delims=0123456789,-" %%c in ("!TRIM_PORT!") do set "PORT_VALID=0"
 if "!PORT_VALID!"=="0" (
@@ -369,7 +373,9 @@ if not "!PDIR_MODE!"=="1" if not "!PDIR_MODE!"=="2" if not "!PDIR_MODE!"=="3" (
 set "PORT_TAG=!TRIM_PORT:,=_!"
 
 :CONFIRM_PORT_BLOCK
-REM 安全保护：若封禁入站端口中包含 SSH 远程运维端口，则弹出二次确认防断连
+REM SSH 防误封锁保护：
+REM   在两侧包上逗号（如 ,22,），这样就能精确匹配端口列表里是否包含 22、2322 或 REMOTE_PORT，
+REM   防止匹配到类似 2222 这种只是包含子串的其它端口
 set "CHECK_SSH=0"
 set "SSH_WARN=0"
 if "!PDIR_MODE!"=="1" set "CHECK_SSH=1"
@@ -404,7 +410,7 @@ echo.
 echo [*] 目标管控端口: [!TRIM_PORT!]
 echo [*] 正在配置 Windows 防火墙端口阻断规则 ...
 
-REM 执行 netsh advfirewall 端口规则写入（姿势 B 规范：由调度器推送至目标机，脚本内仅执行本地逻辑）
+REM 通过 call 调用内部子标签函数，按方向和协议组合写入防火墙规则
 set "EXIT_CODE=0"
 set "ERR_TMP=%TEMP%\fw_port_err_%random%.tmp"
 if exist "!ERR_TMP!" del /f /q "!ERR_TMP!" >nul 2>&1
@@ -437,7 +443,8 @@ if exist "!ERR_TMP!" del /f /q "!ERR_TMP!" >nul 2>&1
 goto :END_SCRIPT
 
 :APPLY_PORT_PROTO
-REM 子程序：按协议模式分发端口规则写入（%1=方向, %2=协议模式, %3=端口列表, %4=规则标签）
+REM 内部子程序：根据协议选项（1=TCP+UDP, 2=TCP, 3=UDP）分发调用规则写入函数
+REM 参数说明：%1=方向(in/out), %2=协议编号, %3=端口列表, %4=规则名称标签
 if "%~2"=="1" (
     call :ADD_PORT_RULE TCP "%~1" "%~3" "SecGuard_BlockPort_%~4_TCP_%~1"
     call :ADD_PORT_RULE UDP "%~1" "%~3" "SecGuard_BlockPort_%~4_UDP_%~1"
@@ -449,7 +456,8 @@ if "%~2"=="1" (
 exit /b 0
 
 :ADD_PORT_RULE
-REM 子程序：写入单条防火墙端口拦截规则（%1=协议, %2=方向, %3=端口列表, %4=规则名称）
+REM 内部子程序：写入单条防火墙端口拦截规则
+REM 注意 netsh 语法区别：入站限制本机端口用 localport，出站限制目标端口用 remoteport
 if /i "%~2"=="in" (
     set "PORT_ARG=localport=%~3"
 ) else (
@@ -511,6 +519,7 @@ if "!CHECK_KW!"=="" (
     exit /b 1
 )
 for /f "tokens=* delims= " %%k in ("!RAW_KW!") do set "SEARCH_KEY=%%k"
+REM 禁止关键词包含 = 或以 * 开头，防止影响批处理字符串替换语法 !LINE_TXT:%~1=!
 echo(!SEARCH_KEY!| find "=" >nul 2>&1
 if !errorlevel! equ 0 (
     echo [错误] 检索关键词不能包含等号 [=]！
@@ -531,7 +540,7 @@ echo.
 echo [*] 正在检索匹配 [!SEARCH_KEY!] 的防火墙规则 ...
 echo ------------------------------------------------------
 
-REM 执行 netsh show rule 命令并按规则块解析输出（姿势 B 规范：脚本内仅执行本地逻辑）
+REM 先一次性导出全量规则到临时文件，再调用 :FILTER_RULES 按“规则块”为单位提取输出
 set "RULE_TMP=%TEMP%\fw_rules_%random%.tmp"
 netsh advfirewall firewall show rule name=all > "!RULE_TMP!" 2>&1
 set "NETSH_RET=!errorlevel!"
@@ -560,7 +569,8 @@ set "EXIT_CODE=0"
 goto :END_SCRIPT
 
 :FILTER_RULES
-REM 子程序：逐块筛选防火墙规则输出，避免重复派生外部 findstr 进程
+REM 内部子程序：逐块解析防火墙规则（同时兼容中文版“规则名称:”和英文版“Rule Name:”）
+REM 说明：用 IN_MATCH 状态变量标记当前是否正处于目标规则块内部，只用纯批处理判断即可完成过滤，不需要每行都调用外部 findstr
 set "IN_MATCH=0"
 set "MATCH_COUNT=0"
 for /f "usebackq delims=" %%L in ("!RULE_TMP!") do (
@@ -630,7 +640,6 @@ if not defined UNBLOCK_IP (
     exit /b 1
 )
 
-REM 校验去除空格后是否为空
 set "TRIM_IP=!UNBLOCK_IP: =!"
 if "%TRIM_IP%"=="" (
     echo [错误] IP 地址不能为空！
@@ -646,6 +655,7 @@ set "DEL_COUNT=0"
 echo.
 echo [*] 正在解除 IP [!TRIM_IP!] 的防火墙封禁规则 ...
 
+REM 依次尝试清理入站、出站及无后缀三种可能对应的规则名称
 for %%R in ("SecGuard_BlockIP_!RULE_IP_TAG!_IN" "SecGuard_BlockIP_!RULE_IP_TAG!_OUT" "SecGuard_BlockIP_!RULE_IP_TAG!") do (
     netsh advfirewall firewall delete rule name=%%R >nul 2>&1
     if !errorlevel! equ 0 (
@@ -734,6 +744,7 @@ if !errorlevel! neq 0 (
     goto :END_SCRIPT
 )
 
+REM 遍历所有规则标题行，提取包含 SecGuard_ 前缀的规则名并逐条删除
 set "DEL_COUNT=0"
 for /f "usebackq delims=" %%L in ("!RULE_TMP!") do (
     set "LINE_TXT=%%L"
@@ -743,6 +754,7 @@ for /f "usebackq delims=" %%L in ("!RULE_TMP!") do (
 
     if "!IS_HDR!"=="1" (
         if /i "!LINE_TXT:SecGuard_=!" neq "!LINE_TXT!" (
+            REM 按冒号拆分“规则名称: SecGuard_...”，再用 tokens=* 去掉冒号后的前导空格
             for /f "tokens=1,* delims=:" %%a in ("!LINE_TXT!") do (
                 for /f "tokens=* delims= " %%r in ("%%b") do (
                     netsh advfirewall firewall delete rule name="%%r" >nul 2>&1
@@ -794,6 +806,7 @@ if /i not "!TRIM_EN!"=="Y" (
 
 echo.
 echo [*] 正在开启域、专用、公用全部配置文件的 Windows 防火墙 ...
+REM allprofiles state on 会一次性打开域、专用、公用三个网络位置的防火墙保护
 netsh advfirewall set allprofiles state on
 set "EXIT_CODE=!errorlevel!"
 echo.
