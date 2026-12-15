@@ -66,5 +66,4 @@ if %EXIT_CODE% equ 0 (
 
 pause
 REM 释放局部变量并仅退出当前子脚本（注意必须用 exit /b，若直接写 exit 会把主菜单窗口一起关闭）
-endlocal
-exit /b %EXIT_CODE%
+endlocal & exit /b %EXIT_CODE%

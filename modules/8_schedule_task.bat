@@ -315,5 +315,4 @@ goto :END_SCRIPT
 
 :END_SCRIPT
 pause
-endlocal
-exit /b %EXIT_CODE%
+endlocal & exit /b %EXIT_CODE%

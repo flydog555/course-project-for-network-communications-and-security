@@ -194,5 +194,4 @@ if %EXIT_CODE% equ 0 (
 )
 
 pause
-endlocal
-exit /b %EXIT_CODE%
+endlocal & exit /b %EXIT_CODE%
